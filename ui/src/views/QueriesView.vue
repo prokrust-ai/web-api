@@ -3,7 +3,7 @@ import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import ResourceList from '../components/ResourceList.vue'
 import UiIcon from '../components/UiIcon.vue'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { queryDefinitionLocation } from '../query-resource-navigation'
 const router = useRouter()
 function open(r: Resource) {

@@ -3,7 +3,7 @@ import { create, fromJson } from '@bufbuild/protobuf'
 import {
   LicenseCapacitySchema,
   LicenseReportState,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
 import { capacityText, cpuCores, timestampText, stateText } from '../src/licensing'
 
 test('license capacities preserve exact uint64 values and distinguish unknown from zero', () => {

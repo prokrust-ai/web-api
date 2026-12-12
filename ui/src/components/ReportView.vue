@@ -13,7 +13,7 @@ import type {
   Resource,
   TrainingReportResponse,
   TrainingMetricDescriptor,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{
   resource: Resource
   kind: 'Model' | 'TrainingRun'

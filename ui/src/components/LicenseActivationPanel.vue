@@ -5,7 +5,7 @@ import Message from 'primevue/message'
 import UiIcon from './UiIcon.vue'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { licensing, licenseOptions, session, errorText } from '../api'
-import type { GetLicenseActivationResponse } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
+import type { GetLicenseActivationResponse } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
 const emit = defineEmits<{ confirmed: [] }>()
 const activation = ref<GetLicenseActivationResponse>()
 const loading = ref(false),

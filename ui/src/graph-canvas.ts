@@ -1,6 +1,6 @@
 import { sourceTableName } from './table-definition'
 import type { ElkNode } from 'elkjs/lib/elk-api'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import type { ColumnInfo, Endpoint, GraphDraft } from './relationships'
 export type Point = { x: number; y: number }
 export type CanvasTable = {

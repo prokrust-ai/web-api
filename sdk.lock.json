@@ -1,10 +1,10 @@
 {
   "control": {
-    "module": "buf.build/prokrust/control-api",
-    "commit": "bdc559699fad415a87dabf218ee0683f"
+    "module": "buf.build/prokrust/control",
+    "commit": "2ad9122f14d64a4890a482328e955ef5"
   },
   "connector": {
-    "module": "buf.build/prokrust/connector-api",
-    "commit": "78279f59d05f495ca66d656977f9c401"
+    "module": "buf.build/prokrust/connector",
+    "commit": "ba9a101fc8cd48f8a7738af67322992c"
   }
 }

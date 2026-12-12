@@ -6,7 +6,7 @@ import UiIcon from './UiIcon.vue'
 import type {
   PreviewColumn,
   PreviewRow,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { previewValue } from '../resources'
 const props = defineProps<{ columns: PreviewColumn[]; rows: PreviewRow[]; rowOffset?: bigint }>()
 const inspection = ref<{ value: string; row: string; column: string }>()

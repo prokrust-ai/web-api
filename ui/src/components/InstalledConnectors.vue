@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onScopeDispose, ref } from 'vue'
-import type { ConnectorProvider } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
+import type { ConnectorProvider } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
 import RefreshButton from './RefreshButton.vue'
 import Message from 'primevue/message'
 import StatusGlyph from './StatusGlyph.vue'

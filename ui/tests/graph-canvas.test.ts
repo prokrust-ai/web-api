@@ -8,7 +8,7 @@ import {
   stablePositions,
 } from '../src/graph-canvas'
 import { resource } from './mock-api'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const graph = {
   tables: { a: { tableRef: { name: 'orders' } }, b: { tableRef: { name: 'products' } } },
   relations: [

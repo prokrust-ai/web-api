@@ -1,5 +1,5 @@
 import type { JsonObject } from '@bufbuild/protobuf'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { field, ready } from './resources'
 export function snapshotUnavailableReason(query: Resource | undefined, snapshot: Resource) {
   if (!query) return 'Select a query to check compatibility'

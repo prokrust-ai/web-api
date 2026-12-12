@@ -11,7 +11,7 @@ import { catalog, options, session, type Kind } from '../api'
 import SnapshotHistory from './SnapshotHistory.vue'
 import DeleteResource from './DeleteResource.vue'
 import { useList, phase, ready, licenseAdmission } from '../resources'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{ kind: Kind; title: string; revision?: number; disabled?: boolean }>()
 const emit = defineEmits<{ select: [resource: Resource, kind?: Kind] }>()
 const { rows, loading, error, next, load } = useList(() => props.kind)

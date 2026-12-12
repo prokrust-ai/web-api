@@ -41,7 +41,7 @@ import {
   WatchEventType,
   type Resource,
   type LogTarget,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const PerformanceCaptureView = defineAsyncComponent(
   () => import('./diagnostics/PerformanceCaptureView.vue'),
 )

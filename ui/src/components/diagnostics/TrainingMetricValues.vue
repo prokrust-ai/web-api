@@ -4,7 +4,7 @@ import Button from 'primevue/button'
 import type {
   TrainingMetricDescriptor,
   TrainingMetricSeries,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { formatMetric } from '../../training-diagnostics'
 
 const props = defineProps<{

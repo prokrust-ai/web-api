@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import StatusGlyph from './StatusGlyph.vue'
 import { computed, onScopeDispose, ref, useId } from 'vue'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
-import type { ConnectorProvider } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { ConnectorProvider } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
 import Select from 'primevue/select'
 import Button from 'primevue/button'
 import Message from 'primevue/message'

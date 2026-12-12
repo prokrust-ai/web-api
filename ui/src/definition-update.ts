@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import type { JsonObject } from '@bufbuild/protobuf'
 import { catalog, resourceApi, options, type Kind } from './api'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { cloneObject, sameObject } from './object-draft'
 export class DefinitionConflict extends Error {
   constructor(

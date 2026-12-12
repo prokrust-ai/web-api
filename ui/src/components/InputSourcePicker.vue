@@ -3,7 +3,7 @@ import Select from 'primevue/select'
 import InputText from 'primevue/inputtext'
 import ResourcePicker from './ResourcePicker.vue'
 import type { SourceKind } from '../source-selection'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{ id: string; label: string; kinds: SourceKind[]; disabled?: boolean }>()
 const kind = defineModel<SourceKind>('kind', { required: true })
 const name = defineModel<string>({ required: true })

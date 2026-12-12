@@ -2,7 +2,7 @@ import type { JsonObject } from '@bufbuild/protobuf'
 import type {
   ConnectionType,
   ConnectorProvider,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
 import type { Schema } from './config-schemas'
 
 export function decodeJson<T>(bytes: Uint8Array): T {

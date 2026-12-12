@@ -4,7 +4,7 @@ import Message from 'primevue/message'
 import StatusGlyph from './StatusGlyph.vue'
 import { healthSummary } from '../resource-health'
 import { field, text } from '../resources'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{ resource: Resource }>()
 const health = computed(() => healthSummary(props.resource))
 const graphPin = computed(() => typeof props.resource.spec?.expectedGraphDigest === 'string')

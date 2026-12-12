@@ -1,7 +1,7 @@
 import {
   LicenseReportState,
   type LicenseCapacity,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
 
 /** Exact millicore formatting, including values beyond JavaScript's safe integer range. */
 export function cpuCores(millis: bigint): string {
