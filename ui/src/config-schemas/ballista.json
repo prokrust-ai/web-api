@@ -1,0 +1,165 @@
+{
+  "maxProperties": 1024,
+  "properties": {
+    "artifactStoreRef": {
+      "maxProperties": 1024,
+      "properties": {
+        "name": {
+          "maxLength": 253,
+          "type": "string"
+        }
+      },
+      "required": ["name"],
+      "type": "object"
+    },
+    "capacity": {
+      "maxProperties": 1024,
+      "nullable": true,
+      "properties": {
+        "idleTimeoutSeconds": {
+          "default": 180,
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "mode": {
+          "default": "AlwaysOn",
+          "description": "Omitted capacity preserves fixed, always-on operation.",
+          "enum": ["AlwaysOn", "OnDemand"],
+          "maxLength": 16384,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "executor": {
+      "maxProperties": 1024,
+      "properties": {
+        "memoryPool": {
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "resources": {
+          "maxProperties": 1024,
+          "properties": {
+            "limits": {
+              "additionalProperties": {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              "maxProperties": 1024,
+              "nullable": true,
+              "type": "object"
+            },
+            "requests": {
+              "additionalProperties": {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              "maxProperties": 1024,
+              "type": "object"
+            }
+          },
+          "required": ["requests"],
+          "type": "object"
+        },
+        "vcores": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": ["memoryPool", "resources", "vcores"],
+      "type": "object"
+    },
+    "executorImage": {
+      "maxLength": 16384,
+      "type": "string"
+    },
+    "executorReplicas": {
+      "format": "int32",
+      "type": "integer"
+    },
+    "maxConcurrentProducers": {
+      "format": "int32",
+      "type": "integer"
+    },
+    "probeResources": {
+      "maxProperties": 1024,
+      "nullable": true,
+      "properties": {
+        "limits": {
+          "additionalProperties": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "maxProperties": 1024,
+          "nullable": true,
+          "type": "object"
+        },
+        "requests": {
+          "additionalProperties": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "maxProperties": 1024,
+          "type": "object"
+        }
+      },
+      "required": ["requests"],
+      "type": "object"
+    },
+    "release": {
+      "maxLength": 16384,
+      "type": "string"
+    },
+    "schedulerImage": {
+      "maxLength": 16384,
+      "type": "string"
+    },
+    "schedulerResources": {
+      "maxProperties": 1024,
+      "nullable": true,
+      "properties": {
+        "limits": {
+          "additionalProperties": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "maxProperties": 1024,
+          "nullable": true,
+          "type": "object"
+        },
+        "requests": {
+          "additionalProperties": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "maxProperties": 1024,
+          "type": "object"
+        }
+      },
+      "required": ["requests"],
+      "type": "object"
+    },
+    "targetPartitions": {
+      "format": "int32",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "artifactStoreRef",
+    "executor",
+    "executorImage",
+    "executorReplicas",
+    "maxConcurrentProducers",
+    "release",
+    "schedulerImage",
+    "targetPartitions"
+  ],
+  "type": "object",
+  "x-kubernetes-validations": [
+    {
+      "rule": "self.release == '54.1.0' && self.maxConcurrentProducers >= 1 && self.maxConcurrentProducers <= 16 && self.executorReplicas >= 1 && self.executorReplicas <= 1024 && self.targetPartitions >= 1 && (!has(self.capacity) || (self.capacity.idleTimeoutSeconds >= 30 && self.capacity.idleTimeoutSeconds <= 86400))"
+    }
+  ]
+}

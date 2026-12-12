@@ -1,0 +1,15 @@
+[package]
+name = "prokrust-ingestion-validation"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prokrust-api = { path = "../api" }
+prokrust-contracts = { path = "../contracts" }
+chrono-tz = "=0.10.4"
+
+[lints]
+workspace = true

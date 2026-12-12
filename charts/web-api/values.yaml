@@ -1,0 +1,68 @@
+# Zero digests are lint placeholders. Composition refuses them for releases.
+global:
+  # Explicit single-family profile; IPv4 preserves existing deployments.
+  networkFamily: IPv4
+  imagePullSecrets: []
+  workloadPlacementProfile: arm64
+  # ConfigMap and Secret names are supplied by the system chart when enabled.
+  oidc:
+    enabled: false
+  networkPolicy:
+    dns:
+      namespaceSelector:
+        kubernetes.io/metadata.name: kube-system
+      podSelector:
+        k8s-app: kube-dns
+    awsAuth:
+      enabled: false
+      stsCIDRs: []
+      podIdentityAgentEnabled: false
+    gcpAuth:
+      enabled: false
+      metadataEndpoints: []
+      googleApiCIDRs: []
+    apiServerEndpoints: []
+    sourceStore:
+      cidrs: []
+      podSelector: {}
+      port: 443
+    artifactStore:
+      cidrs: []
+      podSelector: {}
+      port: 443
+    ballista:
+      podSelector:
+        app.kubernetes.io/name: ballista-gate
+      ports:
+      - 50050
+      - 50051
+      - 50052
+    inferenceClientPodSelector:
+      prokrust.ai/inference-client: 'true'
+images:
+  webApi:
+    repository: ar.prokrust.io/prokrust/web-api
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    pullPolicy: IfNotPresent
+webApi:
+  # The system chart can render these resources with its computed provider registry.
+  renderFromParent: false
+  enabled: false
+  replicas: 1
+  connectorRegistryConfigMap: ""
+  connectorRegistryItems: []
+  # Explicit trusted HTTPS origin enables HttpOnly browser sessions.
+  # OIDC uses shared sessions. Legacy browser token mode requires one replica.
+  # TLS terminates upstream.
+  browserOrigin: ""
+  # Optional link to an independently authenticated Argo UI; never grants access.
+  argoUiBaseUrl: ""
+  # Optional immutable external-account ConfigMap for artifact reads.
+  artifactFederation: null
+  # Existing platform IAM binding; no IAM association or role is created here.
+  artifactWorkloadIdentity: null
+
+# Administrator-selected regional STS ranges; empty enables no additional egress.
+# Shared global.networkPolicy.awsAuth.stsCIDRs remains exact-host-only.
+awsAuth:
+  stsNetworkCIDRs: []

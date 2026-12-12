@@ -1,0 +1,10 @@
+apiVersion: v2
+name: web-api
+description: Web API and browser UI embedded in Prokrust System
+type: application
+version: 0.1.0-rc.1
+appVersion: 0.1.0-rc.1
+kubeVersion: '>=1.30.0-0'
+home: https://github.com/prokrust-ai/web-api/tree/main/charts/web-api
+sources:
+- https://github.com/prokrust-ai/web-api/tree/main/charts/web-api

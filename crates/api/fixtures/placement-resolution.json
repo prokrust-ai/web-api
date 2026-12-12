@@ -1,0 +1,32 @@
+{
+  "templates": {
+    "cpu": {
+      "allowedRoles": ["materialization"],
+      "nodeSelector": { "pool": "cpu" }
+    },
+    "gpu": {
+      "allowedRoles": ["trainer"],
+      "nodeSelector": { "pool": "gpu" },
+      "tolerations": [{ "key": "dedicated", "value": "gpu", "effect": "NoSchedule" }]
+    }
+  },
+  "defaults": { "materialization": { "name": "cpu" } },
+  "installation": { "nodeSelector": { "kubernetes.io/arch": "amd64" } },
+  "cases": [
+    {
+      "role": "materialization",
+      "expected": { "role": "materialization", "templateRef": { "name": "cpu" }, "placement": { "nodeSelector": { "kubernetes.io/arch": "amd64", "pool": "cpu" } } }
+    },
+    {
+      "role": "trainer",
+      "explicit": { "name": "gpu" },
+      "expected": { "role": "trainer", "templateRef": { "name": "gpu" }, "placement": { "nodeSelector": { "kubernetes.io/arch": "amd64", "pool": "gpu" }, "tolerations": [{ "key": "dedicated", "value": "gpu", "effect": "NoSchedule" }] } }
+    },
+    {
+      "role": "serving",
+      "expected": { "role": "serving", "placement": { "nodeSelector": { "kubernetes.io/arch": "amd64" } } }
+    },
+    { "role": "serving", "explicit": { "name": "gpu" }, "errorContains": "does not allow" },
+    { "role": "trainer", "explicit": { "name": "unknown" }, "errorContains": "unknown template" }
+  ]
+}

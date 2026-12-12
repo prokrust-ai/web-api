@@ -1,0 +1,34 @@
+use serde::{Deserialize, Serialize};
+/// Validation coverage over the complete ranking population, including empty labels.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RankingDiagnosticsV2 {
+    pub k: u32,
+    pub rows: u64,
+    pub nonempty_rows: u64,
+    pub hits: u64,
+    pub expected_random_hits: f64,
+    pub recall_at_k_nonempty: Option<f64>,
+    pub lift_over_random: Option<f64>,
+    pub distinct_positive_pairs: u64,
+    pub seen_training_pairs: u64,
+    pub cohorts: RankingCohortsV2,
+}
+
+/// Source cohorts are disjoint and classified using the training split only.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RankingCohortsV2 {
+    pub training_positive: RankingCohortV2,
+    pub training_negative_only: RankingCohortV2,
+    pub new_source: RankingCohortV2,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RankingCohortV2 {
+    pub rows: u64,
+    pub nonempty_rows: u64,
+    pub hits: u64,
+    pub recall_at_k_nonempty: Option<f64>,
+}

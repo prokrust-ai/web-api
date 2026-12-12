@@ -1,0 +1,309 @@
+{
+  "maxProperties": 1024,
+  "properties": {
+    "probeResources": {
+      "maxProperties": 1024,
+      "nullable": true,
+      "properties": {
+        "limits": {
+          "additionalProperties": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "maxProperties": 1024,
+          "nullable": true,
+          "type": "object"
+        },
+        "requests": {
+          "additionalProperties": {
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "maxProperties": 1024,
+          "type": "object"
+        }
+      },
+      "required": ["requests"],
+      "type": "object"
+    },
+    "publication": {
+      "enum": ["ManifestLast"],
+      "maxLength": 16384,
+      "type": "string"
+    },
+    "retentionPolicy": {
+      "enum": ["Retain"],
+      "maxLength": 16384,
+      "type": "string"
+    },
+    "storage": {
+      "maxProperties": 1024,
+      "properties": {
+        "backend": {
+          "enum": ["S3", "GCS"],
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "gcs": {
+          "maxProperties": 1024,
+          "nullable": true,
+          "properties": {
+            "auth": {
+              "default": {},
+              "description": "ADC configuration contains no credentials. External-account configuration is\nmounted from a namespace-local ConfigMap; projected tokens rotate in the pod.",
+              "maxProperties": 1024,
+              "properties": {
+                "federation": {
+                  "maxProperties": 1024,
+                  "nullable": true,
+                  "properties": {
+                    "audience": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "configKey": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "configMapRef": {
+                      "maxProperties": 1024,
+                      "properties": {
+                        "name": {
+                          "maxLength": 253,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["audience", "configKey", "configMapRef"],
+                  "type": "object",
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "self.audience != '' && self.configKey != ''"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "bucket": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "prefix": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "probeResources": {
+              "maxProperties": 1024,
+              "nullable": true,
+              "properties": {
+                "limits": {
+                  "additionalProperties": {
+                    "maxLength": 16384,
+                    "type": "string"
+                  },
+                  "maxProperties": 1024,
+                  "nullable": true,
+                  "type": "object"
+                },
+                "requests": {
+                  "additionalProperties": {
+                    "maxLength": 16384,
+                    "type": "string"
+                  },
+                  "maxProperties": 1024,
+                  "type": "object"
+                }
+              },
+              "required": ["requests"],
+              "type": "object"
+            },
+            "serviceAccountName": {
+              "maxLength": 253,
+              "nullable": true,
+              "type": "string"
+            }
+          },
+          "required": ["bucket", "prefix"],
+          "type": "object",
+          "x-kubernetes-validations": [
+            {
+              "rule": "self.bucket != '' && self.prefix != '' && !self.prefix.startsWith('/') && !self.prefix.contains('//') && !self.prefix.split('/').exists(x, x == '.' || x == '..')"
+            }
+          ]
+        },
+        "s3": {
+          "maxProperties": 1024,
+          "nullable": true,
+          "properties": {
+            "auth": {
+              "maxProperties": 1024,
+              "properties": {
+                "secretRef": {
+                  "maxProperties": 1024,
+                  "nullable": true,
+                  "properties": {
+                    "accessKeyIdKey": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "name": {
+                      "maxLength": 253,
+                      "type": "string"
+                    },
+                    "secretAccessKeyKey": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "sessionTokenKey": {
+                      "maxLength": 16384,
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["accessKeyIdKey", "name", "secretAccessKeyKey"],
+                  "type": "object",
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "(self.accessKeyIdKey == 'AWS_ACCESS_KEY_ID' && self.secretAccessKeyKey == 'AWS_SECRET_ACCESS_KEY' && (!has(self.sessionTokenKey) || self.sessionTokenKey == 'AWS_SESSION_TOKEN')) || (self.accessKeyIdKey == 'accessKeyId' && self.secretAccessKeyKey == 'secretAccessKey' && (!has(self.sessionTokenKey) || self.sessionTokenKey == 'sessionToken'))"
+                    }
+                  ]
+                },
+                "type": {
+                  "enum": ["Secret", "WorkloadIdentity"],
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "workloadIdentity": {
+                  "maxProperties": 1024,
+                  "nullable": true,
+                  "properties": {
+                    "provider": {
+                      "enum": ["IRSA", "EKSPodIdentity"],
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "roleArn": {
+                      "maxLength": 2048,
+                      "pattern": "^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/([A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["provider", "roleArn"],
+                  "type": "object"
+                }
+              },
+              "required": ["type"],
+              "type": "object",
+              "x-kubernetes-validations": [
+                {
+                  "rule": "(self.type == 'Secret' && has(self.secretRef) && !has(self.workloadIdentity)) || (self.type == 'WorkloadIdentity' && has(self.workloadIdentity) && !has(self.secretRef))"
+                }
+              ]
+            },
+            "bucket": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "endpoint": {
+              "maxLength": 16384,
+              "nullable": true,
+              "type": "string"
+            },
+            "forcePathStyle": {
+              "type": "boolean"
+            },
+            "prefix": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "probeResources": {
+              "maxProperties": 1024,
+              "nullable": true,
+              "properties": {
+                "limits": {
+                  "additionalProperties": {
+                    "maxLength": 16384,
+                    "type": "string"
+                  },
+                  "maxProperties": 1024,
+                  "nullable": true,
+                  "type": "object"
+                },
+                "requests": {
+                  "additionalProperties": {
+                    "maxLength": 16384,
+                    "type": "string"
+                  },
+                  "maxProperties": 1024,
+                  "type": "object"
+                }
+              },
+              "required": ["requests"],
+              "type": "object"
+            },
+            "region": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "serviceAccountName": {
+              "maxLength": 253,
+              "nullable": true,
+              "type": "string"
+            },
+            "tls": {
+              "maxProperties": 1024,
+              "properties": {
+                "caBundleSecretRef": {
+                  "maxProperties": 1024,
+                  "nullable": true,
+                  "properties": {
+                    "name": {
+                      "maxLength": 253,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["name"],
+                  "type": "object"
+                },
+                "verify": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["verify"],
+              "type": "object"
+            }
+          },
+          "required": ["auth", "bucket", "forcePathStyle", "prefix", "region", "tls"],
+          "type": "object",
+          "x-kubernetes-validations": [
+            {
+              "rule": "self.prefix != '' && !self.prefix.startsWith('/') && !self.prefix.contains('//') && !self.prefix.split('/').exists(x, x == '.' || x == '..')"
+            },
+            {
+              "rule": "self.auth.type != 'WorkloadIdentity' || (has(self.serviceAccountName) && self.serviceAccountName.matches('^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$') && self.tls.verify && !has(self.tls.caBundleSecretRef))"
+            },
+            {
+              "rule": "self.auth.type != 'WorkloadIdentity' || !has(self.endpoint) || self.endpoint == 'https://s3.' + self.region + '.amazonaws.com' || self.endpoint == 'https://s3.dualstack.' + self.region + '.amazonaws.com' || self.endpoint == 'https://s3.' + self.region + '.amazonaws.com.cn' || self.endpoint == 'https://s3.dualstack.' + self.region + '.amazonaws.com.cn'"
+            },
+            {
+              "rule": "self.auth.type != 'WorkloadIdentity' || !has(self.endpoint) || (self.auth.workloadIdentity.roleArn.startsWith('arn:aws-cn:') ? (self.region.startsWith('cn-') && self.endpoint.endsWith('.amazonaws.com.cn')) : (self.endpoint.endsWith('.amazonaws.com') && (self.auth.workloadIdentity.roleArn.startsWith('arn:aws-us-gov:') ? self.region.startsWith('us-gov-') : (!self.region.startsWith('cn-') && !self.region.startsWith('us-gov-')))))"
+            }
+          ]
+        }
+      },
+      "required": ["backend"],
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "rule": "(self.backend == 'S3' && has(self.s3) && !has(self.gcs)) || (self.backend == 'GCS' && has(self.gcs) && !has(self.s3))"
+        }
+      ]
+    }
+  },
+  "required": ["publication", "retentionPolicy", "storage"],
+  "type": "object"
+}

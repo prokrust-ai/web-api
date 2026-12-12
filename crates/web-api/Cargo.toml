@@ -1,0 +1,68 @@
+[package]
+name = "prokrust-web-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "prokrust-web-api"
+path = "src/main.rs"
+
+[dependencies]
+prokrust-artifact-storage = { path = "../artifact-storage" }
+prokrust-ingestion-validation = { path = "../ingestion-validation" }
+proto_sdk = { package = "prokrust_control-api_anthropics_buffa", version = "=0.9.1-20261212213948-bdc559699fad.1", registry-index = "sparse+https://buf.build/gen/cargo/public/" }
+connect_sdk = { package = "prokrust_control-api_connectrpc_rust", version = "=0.9.0-20261212213948-bdc559699fad.3", registry-index = "sparse+https://buf.build/gen/cargo/public/" }
+prokrust-connector-control = { version = "=0.3.0-rc.1", path = "../connector-control" }
+prokrust-connector-proto.workspace = true
+getrandom = "=0.4.3"
+chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
+arrow-array.workspace = true
+arrow-cast = "=58.3.0"
+arrow-schema.workspace = true
+arrow-select.workspace = true
+flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
+object_store.workspace = true
+parquet = { workspace = true, features = ["zstd", "snap", "flate2-rust_backened"] }
+prokrust-api = { version = "=0.26.0-rc.1", path = "../api" }
+prokrust-contracts = { version = "=0.21.0-rc.1", path = "../contracts" }
+prokrust-s3 = { version = "=0.12.0", path = "../s3" }
+async-stream.workspace = true
+axum = { workspace = true, features = ["http2", "query"] }
+buffa.workspace = true
+buffa-types.workspace = true
+connectrpc.workspace = true
+futures.workspace = true
+k8s-openapi.workspace = true
+kube = { workspace = true, features = ["client", "rustls-tls", "ring"] }
+rustls.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value", "float_roundtrip"] }
+tokio.workspace = true
+tower-http = { version = "=0.6.11", features = ["fs"] }
+
+# Browser authentication is independent of Kubernetes bearer authentication.
+openidconnect = "=4.1.0"
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls", "json"] }
+redis = { version = "=1.8.4", default-features = false, features = ["tokio-rustls-comp", "script"] }
+cel = { version = "=0.15.1", default-features = false, features = ["json"] }
+base64 = "=0.22.1"
+sha2.workspace = true
+hmac = "=0.13.0"
+hex.workspace = true
+toml = "=1.1.8"
+tower = { version = "=0.5.3", features = ["util"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+arrow-buffer.workspace = true
+serde_yaml.workspace = true
+rsa = "=0.9.10"
+rand = "=0.8.8"

@@ -1,0 +1,263 @@
+# User intent only. Apply once in an already provisioned workspace.
+apiVersion: "synthetic.sources.prokrust.ai/v1beta1"
+kind: "SyntheticConnection"
+metadata:
+  name: "journey-source"
+spec:
+  seed: 42
+  partitions: 2
+  rowsPerPartition: 64
+---
+apiVersion: "data.prokrust.ai/v1beta1"
+kind: "Table"
+metadata:
+  name: "journey-events"
+spec:
+  source:
+    connectionRef:
+      apiVersion: "synthetic.sources.prokrust.ai/v1beta1"
+      kind: "SyntheticConnection"
+      name: "journey-source"
+    selector:
+      schemaVersion: "v1"
+      config:
+        dataset: "events"
+  columns:
+    -
+      name: "event_id"
+      physicalType: "Utf8"
+      semanticType: "Id"
+      feature: false
+    -
+      name: "value"
+      physicalType: "Float64"
+      semanticType: "Numerical"
+      feature: true
+  primaryKey: "event_id"
+  featureTimePolicy: "Static"
+  ingestion:
+    contractVersion: "prokrust.ingestion/v1"
+    readOptions:
+      header: true
+    columns:
+      -
+        name: "event_id"
+        source:
+          name: "event_id"
+      -
+        name: "value"
+        source:
+          name: "value"
+    maxParallelWorkers: 2
+---
+apiVersion: "data.prokrust.ai/v1beta1"
+kind: "Table"
+metadata:
+  name: "journey-reference"
+spec:
+  source:
+    connectionRef:
+      apiVersion: "synthetic.sources.prokrust.ai/v1beta1"
+      kind: "SyntheticConnection"
+      name: "journey-source"
+    selector:
+      schemaVersion: "v1"
+      config:
+        dataset: "events"
+  columns:
+    -
+      name: "event_id"
+      physicalType: "Utf8"
+      semanticType: "Id"
+      feature: false
+    -
+      name: "value"
+      physicalType: "Float64"
+      semanticType: "Numerical"
+      feature: true
+  primaryKey: "event_id"
+  featureTimePolicy: "Static"
+  ingestion:
+    contractVersion: "prokrust.ingestion/v1"
+    readOptions:
+      header: true
+    columns:
+      -
+        name: "event_id"
+        source:
+          name: "event_id"
+      -
+        name: "value"
+        source:
+          name: "value"
+    maxParallelWorkers: 2
+---
+apiVersion: "data.prokrust.ai/v1beta1"
+kind: "Graph"
+metadata:
+  name: "journey-graph"
+spec:
+  tables:
+    events:
+      tableRef:
+        name: "journey-events"
+    reference:
+      tableRef:
+        name: "journey-reference"
+  relations:
+    -
+      name: "events-reference"
+      source:
+        table: "events"
+        column: "event_id"
+      destination:
+        table: "reference"
+        column: "event_id"
+      missingDestination: "Error"
+---
+apiVersion: "ml.prokrust.ai/v1beta1"
+kind: "PredictionQuery"
+metadata:
+  name: "journey-query"
+spec:
+  graphRef:
+    name: "journey-graph"
+  pql: "PREDICT events.value FOR EACH events.event_id"
+---
+apiVersion: "data.prokrust.ai/v1beta1"
+kind: "SnapshotPreparation"
+metadata:
+  name: "journey-data"
+spec:
+  graphRef:
+    name: "journey-graph"
+  coverage:
+    completeThrough: "2026-11-08T00:00:00Z"
+  tables:
+    events:
+      snapshotTemplate: {}
+    reference:
+      snapshotTemplate: {}
+  execution:
+    maxConcurrentTableBuilds: 2
+    retryPolicy:
+      maxAttempts: 3
+    tableResources:
+      requests:
+        cpu: "250m"
+        memory: "512Mi"
+        ephemeral-storage: "512Mi"
+      limits:
+        cpu: "1"
+        memory: "2Gi"
+        ephemeral-storage: "2Gi"
+    graphResources:
+      requests:
+        cpu: "250m"
+        memory: "512Mi"
+        ephemeral-storage: "512Mi"
+      limits:
+        cpu: "1"
+        memory: "2Gi"
+        ephemeral-storage: "2Gi"
+---
+apiVersion: "ml.prokrust.ai/v1beta1"
+kind: "TrainingStudy"
+metadata:
+  name: "journey-study"
+spec:
+  template:
+    queryRef:
+      name: "journey-query"
+    graphSnapshotSource:
+      kind: "SnapshotPreparation"
+      name: "journey-data"
+    split:
+      type: "HashRatio"
+      train: 0.7
+      validation: 0.15
+      test: 0.15
+    model:
+      family: "HeteroCountTimeV2"
+      hiddenDimension: 4
+      layers: 1
+      fanout:
+        - 2
+      temporalStrategy: "Last"
+      validationMetric: "Mae"
+      dropout: 0
+      learningRate: 0.01
+      batchSize: 16
+      maxEpochs: 2
+      earlyStoppingPatience: 0
+    cpuWorkers: 1
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "512Mi"
+        ephemeral-storage: "512Mi"
+      limits:
+        cpu: "500m"
+        memory: "2Gi"
+        ephemeral-storage: "2Gi"
+  objective: "ValidationMae"
+  seeds:
+    - "42"
+    - "43"
+  grid:
+    hiddenDimensions:
+      - 4
+      - 8
+  maxTrials: 4
+  maxConcurrentTrials: 1
+---
+apiVersion: "ml.prokrust.ai/v1beta1"
+kind: "PredictionRun"
+metadata:
+  name: "journey-study-predictions"
+spec:
+  modelSource:
+    kind: "TrainingStudy"
+    name: "journey-study"
+  graphSnapshotSource:
+    kind: "SnapshotPreparation"
+    name: "journey-data"
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+      ephemeral-storage: "512Mi"
+    limits:
+      cpu: "500m"
+      memory: "2Gi"
+      ephemeral-storage: "2Gi"
+  output:
+    format: "Parquet"
+    partitionCount: 1
+---
+apiVersion: "ml.prokrust.ai/v1beta1"
+kind: "InferenceEndpoint"
+metadata:
+  name: "journey-study-endpoint"
+spec:
+  modelSource:
+    kind: "TrainingStudy"
+    name: "journey-study"
+  graphSnapshotSource:
+    kind: "SnapshotPreparation"
+    name: "journey-data"
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+      ephemeral-storage: "512Mi"
+    limits:
+      cpu: "500m"
+      memory: "2Gi"
+      ephemeral-storage: "2Gi"
+  deploymentMode: "Standard"
+  replicas:
+    min: 1
+    max: 1
+  timeoutSeconds: 30
+  maxBatchSize: 32

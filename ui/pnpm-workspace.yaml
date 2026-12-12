@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+  vue-demi: false
+minimumReleaseAgeExclude:
+  - '@buf/prokrust_control-api.bufbuild_es@2.16.0-20261212213948-bdc559699fad.1'

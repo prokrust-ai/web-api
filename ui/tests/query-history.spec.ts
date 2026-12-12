@@ -1,0 +1,218 @@
+import { expect, test, type Page } from '@playwright/test'
+import { mockApi, navigate, resource } from './mock-api'
+
+async function fixture(page: Page, authenticated = true) {
+  const access = { id: 'a'.repeat(64), namespace: 'team-a', service_account: 'editor' }
+  const mock = await mockApi(
+    page,
+    (headers, namespace) =>
+      authenticated &&
+      namespace === access.namespace &&
+      headers['x-prokrust-context'] === access.id,
+  )
+  await page.route('**/auth/providers', (route) =>
+    route.fulfill({ json: { providers: [{ id: 'ory', login_url: '/auth/login/ory' }] } }),
+  )
+  await page.route('**/auth/session', (route) =>
+    authenticated
+      ? route.fulfill({
+          json: {
+            identity: {
+              provider: 'ory',
+              subject: 'history-user',
+              email: 'history@example.test',
+              groups: [],
+            },
+            contexts: [access],
+            expires_in_seconds: 3600,
+          },
+        })
+      : route.fulfill({ status: 401 }),
+  )
+  await page.route('**/auth/login/ory', (route) => {
+    authenticated = true
+    return route.fulfill({ status: 302, headers: { location: '/ui/' } })
+  })
+  const query = mock.records.PredictionQuery![0]!
+  const run = resource('history-run', { queryRef: { name: query.name } })
+  run.creationTimestamp = '2026-10-03T08:00:00Z'
+  const study = resource('history-study', { template: { queryRef: { name: query.name } } })
+  study.status.pinnedInputs = { query: { name: query.name, uid: query.uid } }
+  const model = resource('history-model', { trainingRunRef: { name: run.name, uid: run.uid } })
+  const prediction = resource('history-prediction', {
+    modelSource: { kind: 'Model', name: model.name, expected: { producerUid: model.uid } },
+  })
+  mock.records.TrainingRun = [run]
+  mock.records.TrainingStudy = [study]
+  mock.records.Model = [model]
+  mock.records.PredictionRun = [prediction]
+  return { ...mock, query, run, study, model, prediction }
+}
+
+const tabs = (page: Page) => page.getByRole('navigation', { name: 'Query navigation' })
+const detail = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
+
+test('query resource history restores studies, runs, models and predictions through reload', async ({
+  page,
+}) => {
+  const mock = await fixture(page)
+  await page.goto('/ui/queries/existing-query/runs?queryUid=existing-query-uid')
+  await page.getByRole('button', { name: mock.study.name, exact: true }).click()
+  await expect(page).toHaveURL(
+    /\/runs\/study\/history-study\?queryUid=existing-query-uid&uid=history-study-uid$/,
+  )
+  await expect(detail(page, mock.study.name)).toBeVisible()
+  await page.getByRole('button', { name: mock.run.name, exact: true }).click()
+  await expect(detail(page, mock.run.name)).toBeVisible()
+  await page.goBack()
+  await expect(detail(page, mock.study.name)).toBeVisible()
+  await page.goForward()
+  await expect(detail(page, mock.run.name)).toBeVisible()
+  await page.reload()
+  await expect(detail(page, mock.run.name)).toBeVisible()
+  await expect(tabs(page).getByRole('link', { name: 'Runs', exact: true })).toHaveClass(
+    /router-link-active/,
+  )
+  await tabs(page).getByRole('link', { name: 'Models', exact: true }).click()
+  await page.getByRole('button', { name: mock.model.name, exact: true }).click()
+  await expect(page).toHaveURL(/\/models\/history-model\?/)
+  await page.reload()
+  await expect(detail(page, mock.model.name)).toBeVisible()
+  await tabs(page).getByRole('link', { name: 'Predictions', exact: true }).click()
+  await page.getByRole('button', { name: mock.prediction.name, exact: true }).click()
+  await expect(page).toHaveURL(/\/predictions\/run\/history-prediction\?/)
+  await page.reload()
+  await expect(detail(page, mock.prediction.name)).toBeVisible()
+  await page.goBack()
+  await expect(detail(page, mock.prediction.name)).toHaveCount(0)
+  await page.goForward()
+  await expect(detail(page, mock.prediction.name)).toBeVisible()
+})
+
+test('Back protects a new prediction draft and cancellation preserves history', async ({
+  page,
+}) => {
+  const mock = await fixture(page)
+  await page.goto('/ui/queries/existing-query/predictions?queryUid=existing-query-uid')
+  await page.getByRole('button', { name: 'New prediction', exact: true }).click()
+  const name = page.getByRole('textbox', { name: 'Name', exact: true })
+  await name.fill('unsaved-history')
+  let prompts = 0
+  page.once('dialog', async (dialog) => {
+    prompts++
+    await dialog.dismiss()
+  })
+  await page.goBack()
+  await expect(name).toHaveValue('unsaved-history')
+  await expect(page).toHaveURL(/create=1/)
+  expect(prompts).toBe(1)
+  page.once('dialog', async (dialog) => {
+    prompts++
+    await dialog.accept()
+  })
+  await page.goBack()
+  await expect(name).toHaveCount(0)
+  await expect(page).not.toHaveURL(/create=1/)
+  expect(prompts).toBe(2)
+  await page.goForward()
+  await expect(name).toBeEmpty()
+  await page.getByRole('button', { name: mock.prediction.name, exact: true }).click()
+  await expect(detail(page, mock.prediction.name)).toBeVisible()
+})
+
+test('deep link survives provider sign-in and rejects a recreated identity on reload', async ({
+  page,
+}) => {
+  const mock = await fixture(page, false)
+  const path =
+    '/ui/queries/existing-query/models/history-model?queryUid=existing-query-uid&uid=history-model-uid'
+  await page.goto(path)
+  await page.getByRole('button', { name: 'Sign in with SSO' }).click()
+  await expect(detail(page, mock.model.name)).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(path.replaceAll('?', '\\?') + '$'))
+  mock.model.uid = 'recreated-model'
+  await page.reload()
+  await expect(
+    page.getByText('Model identity changed. Select a current model.', { exact: true }),
+  ).toBeVisible()
+  await expect(detail(page, mock.model.name)).toHaveCount(0)
+})
+
+test('query names matching route type segments do not change selected resource kind', async ({
+  page,
+}) => {
+  const mock = await fixture(page)
+  mock.query.name = 'study'
+  mock.run.spec.queryRef = { name: 'study' }
+  await page.goto(
+    '/ui/queries/study/runs/run/history-run?queryUid=existing-query-uid&uid=history-run-uid',
+  )
+  await expect(detail(page, mock.run.name)).toBeVisible()
+  mock.query.name = 'endpoint'
+  mock.run.spec.queryRef = { name: 'endpoint' }
+  await page.goto(
+    '/ui/queries/endpoint/predictions/run/history-prediction?queryUid=existing-query-uid&uid=history-prediction-uid',
+  )
+  await expect(detail(page, mock.prediction.name)).toBeVisible()
+})
+
+test('Back across queries and tabs confirms a dirty definition once', async ({ page }) => {
+  const mock = await fixture(page)
+  const other = resource('other-query', { graphRef: { name: 'commerce' }, pql: 'PREDICT other' })
+  mock.records.PredictionQuery!.push(other)
+  await page.goto(`/ui/queries/${other.name}/runs?queryUid=${other.uid}`)
+  await expect(detail(page, other.name)).toBeVisible()
+  const previous = page.url()
+  await navigate(page, `/queries/${mock.query.name}/definition?queryUid=${mock.query.uid}`)
+  const editor = page.getByRole('textbox', { name: 'Prediction Query Language', exact: true })
+  await editor.fill('PREDICT unsaved')
+  const prompts: string[] = []
+  page.on('dialog', async (dialog) => {
+    prompts.push(dialog.message())
+    await dialog.accept()
+  })
+  await page.goBack()
+  await expect(page).toHaveURL(previous)
+  await expect(detail(page, other.name)).toBeVisible()
+  await expect(editor).toHaveCount(0)
+  expect(prompts).toEqual(['Leave query? Unsaved changes will be lost.'])
+})
+
+test('opening an unpinned query definition pins the UID before editing', async ({ page }) => {
+  const { query } = await fixture(page)
+  await page.goto(`/ui/queries/${query.name}/runs?queryUid=${query.uid}`)
+  await expect(tabs(page)).toBeVisible()
+  const previous = page.url()
+  await navigate(page, `/queries/${query.name}/definition?from=history#main`)
+  const editor = page.getByRole('textbox', { name: 'Prediction Query Language', exact: true })
+  await expect(editor).toHaveValue(String(query.spec.pql))
+  const url = new URL(page.url())
+  expect(url.searchParams.get('queryUid')).toBe(query.uid)
+  expect(url.searchParams.get('from')).toBe('history')
+  expect(url.hash).toBe('#main')
+  await page.goBack()
+  await expect(page).toHaveURL(previous)
+  await expect(editor).toHaveCount(0)
+})
+
+test('standalone prediction creation rejects a recreated model from a pinned link', async ({
+  page,
+}) => {
+  const { model } = await fixture(page)
+  const previousUid = model.uid
+  model.uid = 'recreated-model'
+  await page.goto(`/ui/predict?create=1&model=${model.name}&modelUid=${previousUid}`)
+  await expect(page.getByRole('combobox', { name: 'Model input resource' })).toContainText(
+    model.name,
+  )
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('standalone-prediction')
+  await page
+    .getByRole('group', { name: 'Scoring graph input', exact: true })
+    .getByLabel('Reference name (may be created later)')
+    .fill('future-snapshot')
+  await page.getByRole('button', { name: 'Review batch prediction' }).click()
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Selected model identity changed.' }),
+  ).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Review creation' })).toHaveCount(0)
+})

@@ -1,0 +1,16 @@
+*
+!build-tools/
+!crates/
+!ui/
+!rust-toolchain.toml
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!NOTICE
+**/node_modules
+**/dist
+**/.env*
+**/.DS_Store
+**/__pycache__
+ui/test-results
+ui/playwright-report

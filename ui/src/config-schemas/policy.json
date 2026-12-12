@@ -1,0 +1,2219 @@
+{
+  "maxProperties": 1024,
+  "properties": {
+    "admission": {
+      "maxProperties": 1024,
+      "properties": {
+        "graph": {
+          "maxProperties": 1024,
+          "properties": {
+            "edgesMax": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "nodesMax": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "shards": {
+              "maxProperties": 1024,
+              "properties": {
+                "arrowBufferBytesMax": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "destinationNodesMax": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "edgesMax": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "nodeRowsMax": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "objectBytesMax": {
+                  "format": "int64",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "arrowBufferBytesMax",
+                "destinationNodesMax",
+                "edgesMax",
+                "nodeRowsMax",
+                "objectBytesMax"
+              ],
+              "type": "object"
+            }
+          },
+          "required": ["edgesMax", "nodesMax", "shards"],
+          "type": "object"
+        },
+        "prediction": {
+          "maxProperties": 1024,
+          "properties": {
+            "outputPartitionsMax": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "outputPartitionsMin": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": ["outputPartitionsMax", "outputPartitionsMin"],
+          "type": "object"
+        },
+        "serving": {
+          "maxProperties": 1024,
+          "properties": {
+            "maxBatchSize": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxReplicas": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxTimeoutSeconds": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "minReplicas": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": ["maxBatchSize", "maxReplicas", "maxTimeoutSeconds", "minReplicas"],
+          "type": "object"
+        },
+        "training": {
+          "maxProperties": 1024,
+          "properties": {
+            "maxNullLabelRatio": {
+              "format": "double",
+              "type": "number"
+            },
+            "model": {
+              "maxProperties": 1024,
+              "properties": {
+                "batchSizeMax": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "batchSizeMin": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "dropoutMaxExclusive": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "dropoutMin": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "earlyStoppingPatienceMax": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "earlyStoppingPatienceMin": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "fanoutPerLayerMax": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "fanoutPerLayerMin": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "hiddenDimensionMax": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "hiddenDimensionMin": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "layersMax": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "layersMin": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "learningRateMax": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "learningRateMinExclusive": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxEpochsMax": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "maxEpochsMin": {
+                  "format": "int32",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "batchSizeMax",
+                "batchSizeMin",
+                "dropoutMaxExclusive",
+                "dropoutMin",
+                "earlyStoppingPatienceMax",
+                "earlyStoppingPatienceMin",
+                "fanoutPerLayerMax",
+                "fanoutPerLayerMin",
+                "hiddenDimensionMax",
+                "hiddenDimensionMin",
+                "layersMax",
+                "layersMin",
+                "learningRateMax",
+                "learningRateMinExclusive",
+                "maxEpochsMax",
+                "maxEpochsMin"
+              ],
+              "type": "object"
+            }
+          },
+          "required": ["maxNullLabelRatio", "model"],
+          "type": "object"
+        }
+      },
+      "required": ["graph", "prediction", "serving", "training"],
+      "type": "object"
+    },
+    "authorization": {
+      "maxProperties": 1024,
+      "properties": {
+        "connectionProfile": {
+          "enum": ["seaweedfs", "aws", "gcp-s3-compatible"],
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "connections": {
+          "maxProperties": 1024,
+          "properties": {
+            "catalogRules": {
+              "items": {
+                "description": "Explicit catalog allowlist. Empty rules deny catalog access.",
+                "maxProperties": 1024,
+                "properties": {
+                  "allowedNamespaces": {
+                    "items": {
+                      "items": {
+                        "maxLength": 16384,
+                        "type": "string"
+                      },
+                      "maxItems": 256,
+                      "type": "array"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "allowedTables": {
+                    "description": "Empty permits all tables within the listed namespaces.",
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "bearerSecretRefs": {
+                    "items": {
+                      "maxProperties": 1024,
+                      "properties": {
+                        "key": {
+                          "maxLength": 16384,
+                          "type": "string"
+                        },
+                        "name": {
+                          "maxLength": 253,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["key", "name"],
+                      "type": "object"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "connectionName": {
+                    "maxLength": 253,
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "maxProperties": 1024,
+                    "properties": {
+                      "allowRedirects": {
+                        "type": "boolean"
+                      },
+                      "allowedResolvedCidrs": {
+                        "items": {
+                          "maxLength": 16384,
+                          "type": "string"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      },
+                      "denyCidrs": {
+                        "items": {
+                          "maxLength": 16384,
+                          "type": "string"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      },
+                      "origin": {
+                        "maxLength": 16384,
+                        "type": "string"
+                      }
+                    },
+                    "required": ["allowRedirects", "allowedResolvedCidrs", "denyCidrs", "origin"],
+                    "type": "object"
+                  },
+                  "serviceAccounts": {
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  }
+                },
+                "required": ["allowedNamespaces", "connectionName", "endpoint"],
+                "type": "object",
+                "x-kubernetes-validations": [
+                  {
+                    "rule": "self.connectionName != '' && self.endpoint.origin.startsWith('https://') && !self.endpoint.allowRedirects && self.allowedNamespaces.size() > 0"
+                  }
+                ]
+              },
+              "maxItems": 256,
+              "type": "array"
+            },
+            "gcpRules": {
+              "items": {
+                "maxProperties": 1024,
+                "properties": {
+                  "allowedPrefixes": {
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "bigQueryWriteModes": {
+                    "items": {
+                      "enum": ["WriteIfEmpty", "Append", "Overwrite"],
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "bucket": {
+                    "maxLength": 16384,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "connectionKind": {
+                    "description": "Namespace-local connector reference. Legacy references default to S3.",
+                    "enum": ["S3Connection", "GCSConnection", "BigQueryConnection"],
+                    "maxLength": 16384,
+                    "type": "string"
+                  },
+                  "connectionName": {
+                    "maxLength": 253,
+                    "type": "string"
+                  },
+                  "datasets": {
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "federationAudiences": {
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "federationConfigMaps": {
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "jobProjects": {
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "locations": {
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "project": {
+                    "maxLength": 16384,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "purpose": {
+                    "enum": ["Source", "Artifact", "Destination"],
+                    "maxLength": 16384,
+                    "type": "string"
+                  },
+                  "serviceAccounts": {
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  }
+                },
+                "required": ["connectionKind", "connectionName", "purpose", "serviceAccounts"],
+                "type": "object",
+                "x-kubernetes-validations": [
+                  {
+                    "rule": "self.serviceAccounts.size() > 0 && self.connectionKind != 'S3Connection'"
+                  }
+                ]
+              },
+              "maxItems": 256,
+              "type": "array"
+            },
+            "rules": {
+              "items": {
+                "maxProperties": 1024,
+                "properties": {
+                  "allowedPrefixes": {
+                    "items": {
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  },
+                  "auth": {
+                    "maxProperties": 1024,
+                    "properties": {
+                      "secretRefs": {
+                        "items": {
+                          "maxProperties": 1024,
+                          "properties": {
+                            "accessKeyIdKey": {
+                              "maxLength": 16384,
+                              "type": "string"
+                            },
+                            "name": {
+                              "maxLength": 253,
+                              "type": "string"
+                            },
+                            "secretAccessKeyKey": {
+                              "maxLength": 16384,
+                              "type": "string"
+                            },
+                            "sessionTokenKey": {
+                              "maxLength": 16384,
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "required": ["accessKeyIdKey", "name", "secretAccessKeyKey"],
+                          "type": "object",
+                          "x-kubernetes-validations": [
+                            {
+                              "rule": "(self.accessKeyIdKey == 'AWS_ACCESS_KEY_ID' && self.secretAccessKeyKey == 'AWS_SECRET_ACCESS_KEY' && (!has(self.sessionTokenKey) || self.sessionTokenKey == 'AWS_SESSION_TOKEN')) || (self.accessKeyIdKey == 'accessKeyId' && self.secretAccessKeyKey == 'secretAccessKey' && (!has(self.sessionTokenKey) || self.sessionTokenKey == 'sessionToken'))"
+                            }
+                          ]
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      },
+                      "serviceAccounts": {
+                        "items": {
+                          "maxLength": 16384,
+                          "type": "string"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      },
+                      "workloadIdentityBindings": {
+                        "items": {
+                          "maxProperties": 1024,
+                          "properties": {
+                            "namespace": {
+                              "maxLength": 63,
+                              "minLength": 1,
+                              "nullable": true,
+                              "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                              "type": "string"
+                            },
+                            "provider": {
+                              "enum": ["IRSA", "EKSPodIdentity"],
+                              "maxLength": 16384,
+                              "type": "string"
+                            },
+                            "roleArn": {
+                              "maxLength": 2048,
+                              "pattern": "^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/([A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]{1,64}$",
+                              "type": "string"
+                            },
+                            "serviceAccount": {
+                              "maxLength": 253,
+                              "minLength": 1,
+                              "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+                              "type": "string"
+                            }
+                          },
+                          "required": ["provider", "roleArn", "serviceAccount"],
+                          "type": "object"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      }
+                    },
+                    "required": ["secretRefs"],
+                    "type": "object",
+                    "x-kubernetes-validations": [
+                      {
+                        "rule": "self.secretRefs.size() > 0 || (has(self.workloadIdentityBindings) && self.workloadIdentityBindings.size() > 0)"
+                      }
+                    ]
+                  },
+                  "bucket": {
+                    "maxLength": 16384,
+                    "type": "string"
+                  },
+                  "connectionName": {
+                    "maxLength": 253,
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "maxProperties": 1024,
+                    "properties": {
+                      "allowRedirects": {
+                        "type": "boolean"
+                      },
+                      "allowedResolvedCidrs": {
+                        "items": {
+                          "maxLength": 16384,
+                          "type": "string"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      },
+                      "denyCidrs": {
+                        "items": {
+                          "maxLength": 16384,
+                          "type": "string"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      },
+                      "origin": {
+                        "maxLength": 16384,
+                        "type": "string"
+                      }
+                    },
+                    "required": ["allowRedirects", "allowedResolvedCidrs", "denyCidrs", "origin"],
+                    "type": "object"
+                  },
+                  "forcePathStyle": {
+                    "type": "boolean"
+                  },
+                  "purpose": {
+                    "enum": ["Source", "Artifact", "Destination"],
+                    "maxLength": 16384,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "allowedPrefixes",
+                  "auth",
+                  "bucket",
+                  "connectionName",
+                  "endpoint",
+                  "forcePathStyle",
+                  "purpose"
+                ],
+                "type": "object"
+              },
+              "maxItems": 256,
+              "type": "array"
+            }
+          },
+          "required": ["rules"],
+          "type": "object"
+        }
+      },
+      "required": ["connectionProfile", "connections"],
+      "type": "object"
+    },
+    "execution": {
+      "maxProperties": 1024,
+      "properties": {
+        "ballista": {
+          "maxProperties": 1024,
+          "properties": {
+            "clusterName": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "configurationDigest": {
+              "maxLength": 71,
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "crateVersions": {
+              "maxProperties": 1024,
+              "properties": {
+                "arrow": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "ballista": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "datafusion": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "objectStore": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "parquet": {
+                  "maxLength": 16384,
+                  "type": "string"
+                }
+              },
+              "required": ["arrow", "ballista", "datafusion", "objectStore", "parquet"],
+              "type": "object"
+            },
+            "maxConcurrentProducers": {
+              "format": "int32",
+              "maximum": 16.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "ports": {
+              "maxProperties": 1024,
+              "properties": {
+                "executorFlight": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "executorShuffle": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "workflowGrpc": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "workflowRest": {
+                  "format": "int32",
+                  "type": "integer"
+                }
+              },
+              "required": ["executorFlight", "executorShuffle", "workflowGrpc", "workflowRest"],
+              "type": "object"
+            },
+            "release": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "serviceAccounts": {
+              "maxProperties": 1024,
+              "properties": {
+                "executor": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "scheduler": {
+                  "maxLength": 16384,
+                  "type": "string"
+                }
+              },
+              "required": ["executor", "scheduler"],
+              "type": "object"
+            },
+            "upstreamCommit": {
+              "maxLength": 16384,
+              "type": "string"
+            }
+          },
+          "required": [
+            "clusterName",
+            "configurationDigest",
+            "crateVersions",
+            "maxConcurrentProducers",
+            "ports",
+            "release",
+            "serviceAccounts",
+            "upstreamCommit"
+          ],
+          "type": "object"
+        },
+        "contractVersion": {
+          "default": "prokrust.policy/v3",
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "controller": {
+          "maxProperties": 1024,
+          "properties": {
+            "artifactStoreProbeTtlSeconds": {
+              "default": 300,
+              "format": "int32",
+              "type": "integer"
+            },
+            "cancellationGraceSeconds": {
+              "default": 30,
+              "format": "int32",
+              "type": "integer"
+            },
+            "connectionProbeTtlSeconds": {
+              "default": 300,
+              "format": "int32",
+              "type": "integer"
+            },
+            "conversionParallelism": {
+              "description": "Aggregate conversion-pod cap. None preserves the legacy policy payload.",
+              "format": "uint32",
+              "maximum": 128.0,
+              "minimum": 1.0,
+              "nullable": true,
+              "type": "integer"
+            },
+            "conversionWorkerDeadlineSeconds": {
+              "format": "uint32",
+              "maximum": 172800.0,
+              "minimum": 60.0,
+              "nullable": true,
+              "type": "integer"
+            },
+            "workflowActiveDeadlineSeconds": {
+              "format": "uint32",
+              "maximum": 604800.0,
+              "minimum": 60.0,
+              "nullable": true,
+              "type": "integer"
+            },
+            "workflowRecoveryLimit": {
+              "default": 1,
+              "format": "int32",
+              "type": "integer"
+            },
+            "workflowTtlAfterTerminalSeconds": {
+              "default": 86400,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "events": {
+          "maxProperties": 1024,
+          "nullable": true,
+          "properties": {
+            "eventBusName": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "profiles": {
+              "items": {
+                "maxProperties": 1024,
+                "properties": {
+                  "name": {
+                    "maxLength": 253,
+                    "type": "string"
+                  },
+                  "request": {
+                    "maxProperties": 1024,
+                    "properties": {
+                      "coverage": {
+                        "maxProperties": 1024,
+                        "properties": {
+                          "completeFrom": {
+                            "maxLength": 16384,
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "completeThrough": {
+                            "maxLength": 16384,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["completeThrough"],
+                        "type": "object"
+                      },
+                      "table": {
+                        "maxProperties": 1024,
+                        "properties": {
+                          "expectedDigest": {
+                            "maxLength": 71,
+                            "pattern": "^sha256:[0-9a-f]{64}$",
+                            "type": "string"
+                          },
+                          "name": {
+                            "maxLength": 253,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["expectedDigest", "name"],
+                        "type": "object"
+                      }
+                    },
+                    "required": ["coverage", "table"],
+                    "type": "object"
+                  },
+                  "transport": {
+                    "maxProperties": 1024,
+                    "properties": {
+                      "aws": {
+                        "maxProperties": 1024,
+                        "properties": {
+                          "queueArn": {
+                            "maxLength": 16384,
+                            "type": "string"
+                          },
+                          "queueUrl": {
+                            "maxLength": 16384,
+                            "type": "string"
+                          },
+                          "region": {
+                            "maxLength": 16384,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["queueArn", "queueUrl", "region"],
+                        "type": "object"
+                      }
+                    },
+                    "required": ["aws"],
+                    "type": "object"
+                  },
+                  "trigger": {
+                    "maxProperties": 1024,
+                    "properties": {
+                      "bucket": {
+                        "maxLength": 16384,
+                        "type": "string"
+                      },
+                      "readyKeyPrefix": {
+                        "maxLength": 16384,
+                        "type": "string"
+                      },
+                      "readyObjectSuffix": {
+                        "maxLength": 16384,
+                        "type": "string"
+                      }
+                    },
+                    "required": ["bucket", "readyKeyPrefix", "readyObjectSuffix"],
+                    "type": "object"
+                  }
+                },
+                "required": ["name", "request", "transport", "trigger"],
+                "type": "object"
+              },
+              "maxItems": 256,
+              "type": "array"
+            }
+          },
+          "required": ["eventBusName", "profiles"],
+          "type": "object"
+        },
+        "identities": {
+          "maxProperties": 1024,
+          "properties": {
+            "argoEventSource": {
+              "maxLength": 16384,
+              "nullable": true,
+              "type": "string"
+            },
+            "argoSensor": {
+              "maxLength": 16384,
+              "nullable": true,
+              "type": "string"
+            },
+            "artifactStoreProbe": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "artifactWriter": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "ballistaClusterController": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "ballistaHealthProbe": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "batchPredictor": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "connectionProbe": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "controllerManager": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "graphMaterializer": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "kserveRuntime": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "predictionMaterializer": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "tableMaterializer": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "tableStaging": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "trainer": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "trainingMaterializer": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "workflowExecutor": {
+              "maxLength": 16384,
+              "type": "string"
+            }
+          },
+          "required": [
+            "artifactStoreProbe",
+            "artifactWriter",
+            "ballistaClusterController",
+            "ballistaHealthProbe",
+            "batchPredictor",
+            "connectionProbe",
+            "controllerManager",
+            "graphMaterializer",
+            "kserveRuntime",
+            "predictionMaterializer",
+            "tableMaterializer",
+            "tableStaging",
+            "trainer",
+            "trainingMaterializer",
+            "workflowExecutor"
+          ],
+          "type": "object"
+        },
+        "images": {
+          "maxProperties": 1024,
+          "properties": {
+            "ballistaExecutor": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "ballistaScheduler": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "batchPredictor": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "batchPredictorCuda": {
+              "maxLength": 16384,
+              "nullable": true,
+              "type": "string"
+            },
+            "dataJob": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "modelServer": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "operator": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "trainer": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "trainerCuda": {
+              "maxLength": 16384,
+              "nullable": true,
+              "type": "string"
+            }
+          },
+          "required": [
+            "ballistaExecutor",
+            "ballistaScheduler",
+            "batchPredictor",
+            "dataJob",
+            "modelServer",
+            "operator",
+            "trainer"
+          ],
+          "type": "object"
+        },
+        "programs": {
+          "maxProperties": 1024,
+          "properties": {
+            "graphSnapshot": {
+              "maxProperties": 1024,
+              "properties": {
+                "programId": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "version": {
+                  "maxLength": 16384,
+                  "type": "string"
+                }
+              },
+              "required": ["programId", "version"],
+              "type": "object"
+            },
+            "predictionRun": {
+              "maxProperties": 1024,
+              "properties": {
+                "programId": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "version": {
+                  "maxLength": 16384,
+                  "type": "string"
+                }
+              },
+              "required": ["programId", "version"],
+              "type": "object"
+            },
+            "tableSnapshot": {
+              "maxProperties": 1024,
+              "properties": {
+                "programId": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "version": {
+                  "maxLength": 16384,
+                  "type": "string"
+                }
+              },
+              "required": ["programId", "version"],
+              "type": "object"
+            },
+            "trainingRun": {
+              "maxProperties": 1024,
+              "properties": {
+                "programId": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "version": {
+                  "maxLength": 16384,
+                  "type": "string"
+                }
+              },
+              "required": ["programId", "version"],
+              "type": "object"
+            }
+          },
+          "required": ["graphSnapshot", "predictionRun", "tableSnapshot", "trainingRun"],
+          "type": "object"
+        },
+        "release": {
+          "maxProperties": 1024,
+          "properties": {
+            "lock": {
+              "maxProperties": 1024,
+              "properties": {
+                "digest": {
+                  "maxLength": 71,
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string",
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "self.matches('^sha256:[0-9a-f]{64}$')"
+                    }
+                  ]
+                },
+                "uri": {
+                  "maxLength": 2048,
+                  "type": "string"
+                }
+              },
+              "required": ["digest", "uri"],
+              "type": "object"
+            },
+            "mode": {
+              "enum": ["Qualification", "Qualified"],
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "promotion": {
+              "maxProperties": 1024,
+              "nullable": true,
+              "properties": {
+                "digest": {
+                  "maxLength": 71,
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string",
+                  "x-kubernetes-validations": [
+                    {
+                      "rule": "self.matches('^sha256:[0-9a-f]{64}$')"
+                    }
+                  ]
+                },
+                "uri": {
+                  "maxLength": 2048,
+                  "type": "string"
+                }
+              },
+              "required": ["digest", "uri"],
+              "type": "object"
+            }
+          },
+          "required": ["lock", "mode"],
+          "type": "object"
+        },
+        "serving": {
+          "maxProperties": 1024,
+          "properties": {
+            "autoscalerClass": {
+              "default": "HPA",
+              "enum": ["HPA"],
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "clusterLocal": {
+              "default": true,
+              "type": "boolean"
+            },
+            "deploymentMode": {
+              "default": "Standard",
+              "enum": ["Standard"],
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "runtime": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 253,
+                  "type": "string"
+                },
+                "specDigest": {
+                  "maxLength": 71,
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                }
+              },
+              "required": ["name", "specDigest"],
+              "type": "object"
+            },
+            "storageHelperDisabled": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "required": ["runtime"],
+          "type": "object"
+        },
+        "placementTemplates": {
+          "additionalProperties": {
+            "maxProperties": 1024,
+            "properties": {
+              "affinity": {
+                "description": "Affinity is a group of affinity scheduling rules.",
+                "maxProperties": 1024,
+                "nullable": true,
+                "properties": {
+                  "nodeAffinity": {
+                    "description": "Describes node affinity scheduling rules for the pod.",
+                    "maxProperties": 1024,
+                    "properties": {
+                      "preferredDuringSchedulingIgnoredDuringExecution": {
+                        "description": "The scheduler will prefer to schedule pods to nodes that satisfy the affinity expressions specified by this field, but it may choose a node that violates one or more of the expressions. The node that is most preferred is the one with the greatest sum of weights, i.e. for each node that meets all of the scheduling requirements (resource request, requiredDuringScheduling affinity expressions, etc.), compute a sum by iterating through the elements of this field and adding \"weight\" to the sum if the node matches the corresponding matchExpressions; the node(s) with the highest sum are the most preferred.",
+                        "items": {
+                          "description": "An empty preferred scheduling term matches all objects with implicit weight 0 (i.e. it's a no-op). A null preferred scheduling term matches no objects (i.e. is also a no-op).",
+                          "maxProperties": 1024,
+                          "properties": {
+                            "preference": {
+                              "description": "A node selector term, associated with the corresponding weight.",
+                              "maxProperties": 1024,
+                              "properties": {
+                                "matchExpressions": {
+                                  "description": "A list of node selector requirements by node's labels.",
+                                  "items": {
+                                    "description": "A node selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                    "maxProperties": 1024,
+                                    "properties": {
+                                      "key": {
+                                        "description": "The label key that the selector applies to.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "operator": {
+                                        "description": "Represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "values": {
+                                        "description": "An array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. If the operator is Gt or Lt, the values array must have a single element, which will be interpreted as an integer. This array is replaced during a strategic merge patch.",
+                                        "items": {
+                                          "maxLength": 16384,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 256,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": ["key", "operator"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "matchFields": {
+                                  "description": "A list of node selector requirements by node's fields.",
+                                  "items": {
+                                    "description": "A node selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                    "maxProperties": 1024,
+                                    "properties": {
+                                      "key": {
+                                        "description": "The label key that the selector applies to.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "operator": {
+                                        "description": "Represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "values": {
+                                        "description": "An array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. If the operator is Gt or Lt, the values array must have a single element, which will be interpreted as an integer. This array is replaced during a strategic merge patch.",
+                                        "items": {
+                                          "maxLength": 16384,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 256,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": ["key", "operator"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "weight": {
+                              "description": "Weight associated with matching the corresponding nodeSelectorTerm, in the range 1-100.",
+                              "format": "int32",
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["preference", "weight"],
+                          "type": "object"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      },
+                      "requiredDuringSchedulingIgnoredDuringExecution": {
+                        "description": "If the affinity requirements specified by this field are not met at scheduling time, the pod will not be scheduled onto the node. If the affinity requirements specified by this field cease to be met at some point during pod execution (e.g. due to an update), the system may or may not try to eventually evict the pod from its node.",
+                        "maxProperties": 1024,
+                        "properties": {
+                          "nodeSelectorTerms": {
+                            "description": "Required. A list of node selector terms. The terms are ORed.",
+                            "items": {
+                              "description": "A null or empty node selector term matches no objects. The requirements of them are ANDed. The TopologySelectorTerm type implements a subset of the NodeSelectorTerm.",
+                              "maxProperties": 1024,
+                              "properties": {
+                                "matchExpressions": {
+                                  "description": "A list of node selector requirements by node's labels.",
+                                  "items": {
+                                    "description": "A node selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                    "maxProperties": 1024,
+                                    "properties": {
+                                      "key": {
+                                        "description": "The label key that the selector applies to.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "operator": {
+                                        "description": "Represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "values": {
+                                        "description": "An array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. If the operator is Gt or Lt, the values array must have a single element, which will be interpreted as an integer. This array is replaced during a strategic merge patch.",
+                                        "items": {
+                                          "maxLength": 16384,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 256,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": ["key", "operator"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "matchFields": {
+                                  "description": "A list of node selector requirements by node's fields.",
+                                  "items": {
+                                    "description": "A node selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                    "maxProperties": 1024,
+                                    "properties": {
+                                      "key": {
+                                        "description": "The label key that the selector applies to.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "operator": {
+                                        "description": "Represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "values": {
+                                        "description": "An array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. If the operator is Gt or Lt, the values array must have a single element, which will be interpreted as an integer. This array is replaced during a strategic merge patch.",
+                                        "items": {
+                                          "maxLength": 16384,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 256,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": ["key", "operator"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "maxItems": 256,
+                            "type": "array"
+                          }
+                        },
+                        "required": ["nodeSelectorTerms"],
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "podAffinity": {
+                    "description": "Describes pod affinity scheduling rules (e.g. co-locate this pod in the same node, zone, etc. as some other pod(s)).",
+                    "maxProperties": 1024,
+                    "properties": {
+                      "preferredDuringSchedulingIgnoredDuringExecution": {
+                        "description": "The scheduler will prefer to schedule pods to nodes that satisfy the affinity expressions specified by this field, but it may choose a node that violates one or more of the expressions. The node that is most preferred is the one with the greatest sum of weights, i.e. for each node that meets all of the scheduling requirements (resource request, requiredDuringScheduling affinity expressions, etc.), compute a sum by iterating through the elements of this field and adding \"weight\" to the sum if the node has pods which matches the corresponding podAffinityTerm; the node(s) with the highest sum are the most preferred.",
+                        "items": {
+                          "description": "The weights of all of the matched WeightedPodAffinityTerm fields are added per-node to find the most preferred node(s)",
+                          "maxProperties": 1024,
+                          "properties": {
+                            "podAffinityTerm": {
+                              "description": "Required. A pod affinity term, associated with the corresponding weight.",
+                              "maxProperties": 1024,
+                              "properties": {
+                                "labelSelector": {
+                                  "description": "A label query over a set of resources, in this case pods. If it's null, this PodAffinityTerm matches with no Pods.",
+                                  "maxProperties": 1024,
+                                  "properties": {
+                                    "matchExpressions": {
+                                      "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                                      "items": {
+                                        "description": "A label selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                        "maxProperties": 1024,
+                                        "properties": {
+                                          "key": {
+                                            "description": "key is the label key that the selector applies to.",
+                                            "maxLength": 16384,
+                                            "type": "string"
+                                          },
+                                          "operator": {
+                                            "description": "operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist.",
+                                            "maxLength": 16384,
+                                            "type": "string"
+                                          },
+                                          "values": {
+                                            "description": "values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch.",
+                                            "items": {
+                                              "maxLength": 16384,
+                                              "type": "string"
+                                            },
+                                            "maxItems": 256,
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": ["key", "operator"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 256,
+                                      "type": "array"
+                                    },
+                                    "matchLabels": {
+                                      "additionalProperties": {
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is \"key\", the operator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                                      "maxProperties": 1024,
+                                      "type": "object"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "matchLabelKeys": {
+                                  "description": "MatchLabelKeys is a set of pod label keys to select which pods will be taken into consideration. The keys are used to lookup values from the incoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)` to select the group of existing pods which pods will be taken into consideration for the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming pod labels will be ignored. The default value is empty. The same key is forbidden to exist in both matchLabelKeys and labelSelector. Also, matchLabelKeys cannot be set when labelSelector isn't set.",
+                                  "items": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "mismatchLabelKeys": {
+                                  "description": "MismatchLabelKeys is a set of pod label keys to select which pods will be taken into consideration. The keys are used to lookup values from the incoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)` to select the group of existing pods which pods will be taken into consideration for the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming pod labels will be ignored. The default value is empty. The same key is forbidden to exist in both mismatchLabelKeys and labelSelector. Also, mismatchLabelKeys cannot be set when labelSelector isn't set.",
+                                  "items": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "namespaceSelector": {
+                                  "description": "A label query over the set of namespaces that the term applies to. The term is applied to the union of the namespaces selected by this field and the ones listed in the namespaces field. null selector and null or empty namespaces list means \"this pod's namespace\". An empty selector ({}) matches all namespaces.",
+                                  "maxProperties": 1024,
+                                  "properties": {
+                                    "matchExpressions": {
+                                      "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                                      "items": {
+                                        "description": "A label selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                        "maxProperties": 1024,
+                                        "properties": {
+                                          "key": {
+                                            "description": "key is the label key that the selector applies to.",
+                                            "maxLength": 16384,
+                                            "type": "string"
+                                          },
+                                          "operator": {
+                                            "description": "operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist.",
+                                            "maxLength": 16384,
+                                            "type": "string"
+                                          },
+                                          "values": {
+                                            "description": "values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch.",
+                                            "items": {
+                                              "maxLength": 16384,
+                                              "type": "string"
+                                            },
+                                            "maxItems": 256,
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": ["key", "operator"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 256,
+                                      "type": "array"
+                                    },
+                                    "matchLabels": {
+                                      "additionalProperties": {
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is \"key\", the operator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                                      "maxProperties": 1024,
+                                      "type": "object"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "namespaces": {
+                                  "description": "namespaces specifies a static list of namespace names that the term applies to. The term is applied to the union of the namespaces listed in this field and the ones selected by namespaceSelector. null or empty namespaces list and null namespaceSelector means \"this pod's namespace\".",
+                                  "items": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "topologyKey": {
+                                  "description": "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching the labelSelector in the specified namespaces, where co-located is defined as running on a node whose value of the label with key topologyKey matches that of any node on which any of the selected pods is running. Empty topologyKey is not allowed.",
+                                  "maxLength": 16384,
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["topologyKey"],
+                              "type": "object"
+                            },
+                            "weight": {
+                              "description": "weight associated with matching the corresponding podAffinityTerm, in the range 1-100.",
+                              "format": "int32",
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["podAffinityTerm", "weight"],
+                          "type": "object"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      },
+                      "requiredDuringSchedulingIgnoredDuringExecution": {
+                        "description": "If the affinity requirements specified by this field are not met at scheduling time, the pod will not be scheduled onto the node. If the affinity requirements specified by this field cease to be met at some point during pod execution (e.g. due to a pod label update), the system may or may not try to eventually evict the pod from its node. When there are multiple elements, the lists of nodes corresponding to each podAffinityTerm are intersected, i.e. all terms must be satisfied.",
+                        "items": {
+                          "description": "Defines a set of pods (namely those matching the labelSelector relative to the given namespace(s)) that this pod should be co-located (affinity) or not co-located (anti-affinity) with, where co-located is defined as running on a node whose value of the label with key <topologyKey> matches that of any node on which a pod of the set of pods is running",
+                          "maxProperties": 1024,
+                          "properties": {
+                            "labelSelector": {
+                              "description": "A label query over a set of resources, in this case pods. If it's null, this PodAffinityTerm matches with no Pods.",
+                              "maxProperties": 1024,
+                              "properties": {
+                                "matchExpressions": {
+                                  "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                                  "items": {
+                                    "description": "A label selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                    "maxProperties": 1024,
+                                    "properties": {
+                                      "key": {
+                                        "description": "key is the label key that the selector applies to.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "operator": {
+                                        "description": "operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "values": {
+                                        "description": "values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch.",
+                                        "items": {
+                                          "maxLength": 16384,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 256,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": ["key", "operator"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "matchLabels": {
+                                  "additionalProperties": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is \"key\", the operator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                                  "maxProperties": 1024,
+                                  "type": "object"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "matchLabelKeys": {
+                              "description": "MatchLabelKeys is a set of pod label keys to select which pods will be taken into consideration. The keys are used to lookup values from the incoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)` to select the group of existing pods which pods will be taken into consideration for the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming pod labels will be ignored. The default value is empty. The same key is forbidden to exist in both matchLabelKeys and labelSelector. Also, matchLabelKeys cannot be set when labelSelector isn't set.",
+                              "items": {
+                                "maxLength": 16384,
+                                "type": "string"
+                              },
+                              "maxItems": 256,
+                              "type": "array"
+                            },
+                            "mismatchLabelKeys": {
+                              "description": "MismatchLabelKeys is a set of pod label keys to select which pods will be taken into consideration. The keys are used to lookup values from the incoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)` to select the group of existing pods which pods will be taken into consideration for the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming pod labels will be ignored. The default value is empty. The same key is forbidden to exist in both mismatchLabelKeys and labelSelector. Also, mismatchLabelKeys cannot be set when labelSelector isn't set.",
+                              "items": {
+                                "maxLength": 16384,
+                                "type": "string"
+                              },
+                              "maxItems": 256,
+                              "type": "array"
+                            },
+                            "namespaceSelector": {
+                              "description": "A label query over the set of namespaces that the term applies to. The term is applied to the union of the namespaces selected by this field and the ones listed in the namespaces field. null selector and null or empty namespaces list means \"this pod's namespace\". An empty selector ({}) matches all namespaces.",
+                              "maxProperties": 1024,
+                              "properties": {
+                                "matchExpressions": {
+                                  "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                                  "items": {
+                                    "description": "A label selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                    "maxProperties": 1024,
+                                    "properties": {
+                                      "key": {
+                                        "description": "key is the label key that the selector applies to.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "operator": {
+                                        "description": "operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "values": {
+                                        "description": "values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch.",
+                                        "items": {
+                                          "maxLength": 16384,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 256,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": ["key", "operator"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "matchLabels": {
+                                  "additionalProperties": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is \"key\", the operator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                                  "maxProperties": 1024,
+                                  "type": "object"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "namespaces": {
+                              "description": "namespaces specifies a static list of namespace names that the term applies to. The term is applied to the union of the namespaces listed in this field and the ones selected by namespaceSelector. null or empty namespaces list and null namespaceSelector means \"this pod's namespace\".",
+                              "items": {
+                                "maxLength": 16384,
+                                "type": "string"
+                              },
+                              "maxItems": 256,
+                              "type": "array"
+                            },
+                            "topologyKey": {
+                              "description": "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching the labelSelector in the specified namespaces, where co-located is defined as running on a node whose value of the label with key topologyKey matches that of any node on which any of the selected pods is running. Empty topologyKey is not allowed.",
+                              "maxLength": 16384,
+                              "type": "string"
+                            }
+                          },
+                          "required": ["topologyKey"],
+                          "type": "object"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "podAntiAffinity": {
+                    "description": "Describes pod anti-affinity scheduling rules (e.g. avoid putting this pod in the same node, zone, etc. as some other pod(s)).",
+                    "maxProperties": 1024,
+                    "properties": {
+                      "preferredDuringSchedulingIgnoredDuringExecution": {
+                        "description": "The scheduler will prefer to schedule pods to nodes that satisfy the anti-affinity expressions specified by this field, but it may choose a node that violates one or more of the expressions. The node that is most preferred is the one with the greatest sum of weights, i.e. for each node that meets all of the scheduling requirements (resource request, requiredDuringScheduling anti-affinity expressions, etc.), compute a sum by iterating through the elements of this field and subtracting \"weight\" from the sum if the node has pods which matches the corresponding podAffinityTerm; the node(s) with the highest sum are the most preferred.",
+                        "items": {
+                          "description": "The weights of all of the matched WeightedPodAffinityTerm fields are added per-node to find the most preferred node(s)",
+                          "maxProperties": 1024,
+                          "properties": {
+                            "podAffinityTerm": {
+                              "description": "Required. A pod affinity term, associated with the corresponding weight.",
+                              "maxProperties": 1024,
+                              "properties": {
+                                "labelSelector": {
+                                  "description": "A label query over a set of resources, in this case pods. If it's null, this PodAffinityTerm matches with no Pods.",
+                                  "maxProperties": 1024,
+                                  "properties": {
+                                    "matchExpressions": {
+                                      "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                                      "items": {
+                                        "description": "A label selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                        "maxProperties": 1024,
+                                        "properties": {
+                                          "key": {
+                                            "description": "key is the label key that the selector applies to.",
+                                            "maxLength": 16384,
+                                            "type": "string"
+                                          },
+                                          "operator": {
+                                            "description": "operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist.",
+                                            "maxLength": 16384,
+                                            "type": "string"
+                                          },
+                                          "values": {
+                                            "description": "values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch.",
+                                            "items": {
+                                              "maxLength": 16384,
+                                              "type": "string"
+                                            },
+                                            "maxItems": 256,
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": ["key", "operator"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 256,
+                                      "type": "array"
+                                    },
+                                    "matchLabels": {
+                                      "additionalProperties": {
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is \"key\", the operator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                                      "maxProperties": 1024,
+                                      "type": "object"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "matchLabelKeys": {
+                                  "description": "MatchLabelKeys is a set of pod label keys to select which pods will be taken into consideration. The keys are used to lookup values from the incoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)` to select the group of existing pods which pods will be taken into consideration for the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming pod labels will be ignored. The default value is empty. The same key is forbidden to exist in both matchLabelKeys and labelSelector. Also, matchLabelKeys cannot be set when labelSelector isn't set.",
+                                  "items": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "mismatchLabelKeys": {
+                                  "description": "MismatchLabelKeys is a set of pod label keys to select which pods will be taken into consideration. The keys are used to lookup values from the incoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)` to select the group of existing pods which pods will be taken into consideration for the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming pod labels will be ignored. The default value is empty. The same key is forbidden to exist in both mismatchLabelKeys and labelSelector. Also, mismatchLabelKeys cannot be set when labelSelector isn't set.",
+                                  "items": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "namespaceSelector": {
+                                  "description": "A label query over the set of namespaces that the term applies to. The term is applied to the union of the namespaces selected by this field and the ones listed in the namespaces field. null selector and null or empty namespaces list means \"this pod's namespace\". An empty selector ({}) matches all namespaces.",
+                                  "maxProperties": 1024,
+                                  "properties": {
+                                    "matchExpressions": {
+                                      "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                                      "items": {
+                                        "description": "A label selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                        "maxProperties": 1024,
+                                        "properties": {
+                                          "key": {
+                                            "description": "key is the label key that the selector applies to.",
+                                            "maxLength": 16384,
+                                            "type": "string"
+                                          },
+                                          "operator": {
+                                            "description": "operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist.",
+                                            "maxLength": 16384,
+                                            "type": "string"
+                                          },
+                                          "values": {
+                                            "description": "values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch.",
+                                            "items": {
+                                              "maxLength": 16384,
+                                              "type": "string"
+                                            },
+                                            "maxItems": 256,
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": ["key", "operator"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 256,
+                                      "type": "array"
+                                    },
+                                    "matchLabels": {
+                                      "additionalProperties": {
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is \"key\", the operator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                                      "maxProperties": 1024,
+                                      "type": "object"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "namespaces": {
+                                  "description": "namespaces specifies a static list of namespace names that the term applies to. The term is applied to the union of the namespaces listed in this field and the ones selected by namespaceSelector. null or empty namespaces list and null namespaceSelector means \"this pod's namespace\".",
+                                  "items": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "topologyKey": {
+                                  "description": "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching the labelSelector in the specified namespaces, where co-located is defined as running on a node whose value of the label with key topologyKey matches that of any node on which any of the selected pods is running. Empty topologyKey is not allowed.",
+                                  "maxLength": 16384,
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["topologyKey"],
+                              "type": "object"
+                            },
+                            "weight": {
+                              "description": "weight associated with matching the corresponding podAffinityTerm, in the range 1-100.",
+                              "format": "int32",
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["podAffinityTerm", "weight"],
+                          "type": "object"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      },
+                      "requiredDuringSchedulingIgnoredDuringExecution": {
+                        "description": "If the anti-affinity requirements specified by this field are not met at scheduling time, the pod will not be scheduled onto the node. If the anti-affinity requirements specified by this field cease to be met at some point during pod execution (e.g. due to a pod label update), the system may or may not try to eventually evict the pod from its node. When there are multiple elements, the lists of nodes corresponding to each podAffinityTerm are intersected, i.e. all terms must be satisfied.",
+                        "items": {
+                          "description": "Defines a set of pods (namely those matching the labelSelector relative to the given namespace(s)) that this pod should be co-located (affinity) or not co-located (anti-affinity) with, where co-located is defined as running on a node whose value of the label with key <topologyKey> matches that of any node on which a pod of the set of pods is running",
+                          "maxProperties": 1024,
+                          "properties": {
+                            "labelSelector": {
+                              "description": "A label query over a set of resources, in this case pods. If it's null, this PodAffinityTerm matches with no Pods.",
+                              "maxProperties": 1024,
+                              "properties": {
+                                "matchExpressions": {
+                                  "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                                  "items": {
+                                    "description": "A label selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                    "maxProperties": 1024,
+                                    "properties": {
+                                      "key": {
+                                        "description": "key is the label key that the selector applies to.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "operator": {
+                                        "description": "operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "values": {
+                                        "description": "values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch.",
+                                        "items": {
+                                          "maxLength": 16384,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 256,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": ["key", "operator"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "matchLabels": {
+                                  "additionalProperties": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is \"key\", the operator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                                  "maxProperties": 1024,
+                                  "type": "object"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "matchLabelKeys": {
+                              "description": "MatchLabelKeys is a set of pod label keys to select which pods will be taken into consideration. The keys are used to lookup values from the incoming pod labels, those key-value labels are merged with `labelSelector` as `key in (value)` to select the group of existing pods which pods will be taken into consideration for the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming pod labels will be ignored. The default value is empty. The same key is forbidden to exist in both matchLabelKeys and labelSelector. Also, matchLabelKeys cannot be set when labelSelector isn't set.",
+                              "items": {
+                                "maxLength": 16384,
+                                "type": "string"
+                              },
+                              "maxItems": 256,
+                              "type": "array"
+                            },
+                            "mismatchLabelKeys": {
+                              "description": "MismatchLabelKeys is a set of pod label keys to select which pods will be taken into consideration. The keys are used to lookup values from the incoming pod labels, those key-value labels are merged with `labelSelector` as `key notin (value)` to select the group of existing pods which pods will be taken into consideration for the incoming pod's pod (anti) affinity. Keys that don't exist in the incoming pod labels will be ignored. The default value is empty. The same key is forbidden to exist in both mismatchLabelKeys and labelSelector. Also, mismatchLabelKeys cannot be set when labelSelector isn't set.",
+                              "items": {
+                                "maxLength": 16384,
+                                "type": "string"
+                              },
+                              "maxItems": 256,
+                              "type": "array"
+                            },
+                            "namespaceSelector": {
+                              "description": "A label query over the set of namespaces that the term applies to. The term is applied to the union of the namespaces selected by this field and the ones listed in the namespaces field. null selector and null or empty namespaces list means \"this pod's namespace\". An empty selector ({}) matches all namespaces.",
+                              "maxProperties": 1024,
+                              "properties": {
+                                "matchExpressions": {
+                                  "description": "matchExpressions is a list of label selector requirements. The requirements are ANDed.",
+                                  "items": {
+                                    "description": "A label selector requirement is a selector that contains values, a key, and an operator that relates the key and values.",
+                                    "maxProperties": 1024,
+                                    "properties": {
+                                      "key": {
+                                        "description": "key is the label key that the selector applies to.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "operator": {
+                                        "description": "operator represents a key's relationship to a set of values. Valid operators are In, NotIn, Exists and DoesNotExist.",
+                                        "maxLength": 16384,
+                                        "type": "string"
+                                      },
+                                      "values": {
+                                        "description": "values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch.",
+                                        "items": {
+                                          "maxLength": 16384,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 256,
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": ["key", "operator"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 256,
+                                  "type": "array"
+                                },
+                                "matchLabels": {
+                                  "additionalProperties": {
+                                    "maxLength": 16384,
+                                    "type": "string"
+                                  },
+                                  "description": "matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is \"key\", the operator is \"In\", and the values array contains only \"value\". The requirements are ANDed.",
+                                  "maxProperties": 1024,
+                                  "type": "object"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "namespaces": {
+                              "description": "namespaces specifies a static list of namespace names that the term applies to. The term is applied to the union of the namespaces listed in this field and the ones selected by namespaceSelector. null or empty namespaces list and null namespaceSelector means \"this pod's namespace\".",
+                              "items": {
+                                "maxLength": 16384,
+                                "type": "string"
+                              },
+                              "maxItems": 256,
+                              "type": "array"
+                            },
+                            "topologyKey": {
+                              "description": "This pod should be co-located (affinity) or not co-located (anti-affinity) with the pods matching the labelSelector in the specified namespaces, where co-located is defined as running on a node whose value of the label with key topologyKey matches that of any node on which any of the selected pods is running. Empty topologyKey is not allowed.",
+                              "maxLength": 16384,
+                              "type": "string"
+                            }
+                          },
+                          "required": ["topologyKey"],
+                          "type": "object"
+                        },
+                        "maxItems": 256,
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "allowedRoles": {
+                "items": {
+                  "enum": [
+                    "trainer",
+                    "materialization",
+                    "predictor",
+                    "snapshotTable",
+                    "snapshotGraph",
+                    "serving",
+                    "ballistaScheduler",
+                    "ballistaExecutor",
+                    "ballistaProbe",
+                    "artifactStoreProbe",
+                    "connectorRuntime",
+                    "connectorProbe"
+                  ],
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "minItems": 1,
+                "type": "array"
+              },
+              "nodeSelector": {
+                "additionalProperties": {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                "maxProperties": 1024,
+                "type": "object"
+              },
+              "tolerations": {
+                "items": {
+                  "description": "The pod this Toleration is attached to tolerates any taint that matches the triple <key,value,effect> using the matching operator <operator>.",
+                  "maxProperties": 1024,
+                  "properties": {
+                    "effect": {
+                      "description": "Effect indicates the taint effect to match. Empty means match all taint effects. When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.",
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "key": {
+                      "description": "Key is the taint key that the toleration applies to. Empty means match all taint keys. If the key is empty, operator must be Exists; this combination means to match all values and all keys.",
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "operator": {
+                      "description": "Operator represents a key's relationship to the value. Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal. Exists is equivalent to wildcard for value, so that a pod can tolerate all taints of a particular category. Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).",
+                      "maxLength": 16384,
+                      "type": "string"
+                    },
+                    "tolerationSeconds": {
+                      "description": "TolerationSeconds represents the period of time the toleration (which must be of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default, it is not set, which means tolerate the taint forever (do not evict). Zero and negative values will be treated as 0 (evict immediately) by the system.",
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "value": {
+                      "description": "Value is the taint value the toleration matches to. If the operator is Exists, the value should be empty, otherwise just a regular string.",
+                      "maxLength": 16384,
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "maxItems": 256,
+                "type": "array"
+              }
+            },
+            "required": ["allowedRoles"],
+            "type": "object"
+          },
+          "maxProperties": 1024,
+          "type": "object"
+        },
+        "placementDefaults": {
+          "maxProperties": 1024,
+          "properties": {
+            "artifactStoreProbe": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "ballistaExecutor": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "ballistaProbe": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "ballistaScheduler": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "connectorProbe": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "connectorRuntime": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "materialization": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "predictor": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "serving": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "snapshotGraph": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "snapshotTable": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            },
+            "trainer": {
+              "maxProperties": 1024,
+              "properties": {
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                }
+              },
+              "required": ["name"],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "ballista",
+        "controller",
+        "identities",
+        "images",
+        "programs",
+        "release",
+        "serving"
+      ],
+      "type": "object",
+      "x-kubernetes-validations": [
+        {
+          "rule": "self.contractVersion == 'prokrust.policy/v3'"
+        }
+      ]
+    }
+  },
+  "required": ["admission", "authorization", "execution"],
+  "type": "object"
+}

@@ -1,0 +1,50 @@
+{
+  "capabilities": [
+    "browse",
+    "inspect",
+    "original-files",
+    "probe",
+    "source-byte-budget",
+    "source-request-budget",
+    "staged-byte-budget",
+    "versioned-membership"
+  ],
+  "connectionKinds": [
+    {
+      "apiVersion": "google.sources.prokrust.ai/v1beta1",
+      "kind": "GCSConnection",
+      "plural": "gcsconnections",
+      "schema": {
+        "file": "connection-v1.json",
+        "sha256": "sha256:97cce151e225a4423b80890ce6624ae6584df8d99d3f5dfd7c843be2d9a5f9c9"
+      },
+      "scope": "Namespaced"
+    }
+  ],
+  "connectorProtocolMajor": 1,
+  "formatVersion": 1,
+  "providerId": "prokrust.ai/gcs",
+  "providerMajor": 1,
+  "release": "1.0.0",
+  "runtimeImages": [
+    {
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "role": "runtime"
+    },
+    {
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "role": "controller"
+    }
+  ],
+  "selectorSchemas": [
+    {
+      "defaultForNew": true,
+      "file": "selector-v1.json",
+      "schemaVersion": "v1",
+      "sha256": "sha256:0d2df14a4347ca4122632e4e37402c3853a97093f1a09f4a463474a146e8450e"
+    }
+  ],
+  "ui": {
+    "displayName": "Google Cloud Storage"
+  }
+}

@@ -1,0 +1,946 @@
+{
+  "spec.admission.graph.edgesMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.graph.nodesMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.graph.shards.arrowBufferBytesMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.graph.shards.destinationNodesMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.graph.shards.edgesMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.graph.shards.nodeRowsMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.graph.shards.objectBytesMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.prediction.outputPartitionsMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.prediction.outputPartitionsMin": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.serving.maxBatchSize": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.serving.maxReplicas": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.serving.maxTimeoutSeconds": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.serving.minReplicas": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.maxNullLabelRatio": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.batchSizeMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.batchSizeMin": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.dropoutMaxExclusive": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.dropoutMin": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.earlyStoppingPatienceMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.earlyStoppingPatienceMin": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.fanoutPerLayerMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.fanoutPerLayerMin": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.hiddenDimensionMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.hiddenDimensionMin": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.layersMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.layersMin": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.learningRateMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.learningRateMinExclusive": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.maxEpochsMax": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.admission.training.model.maxEpochsMin": {
+    "dataIdentity": false,
+    "role": "hard bound checked before execution and reuse"
+  },
+  "spec.authorization.connectionProfile": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].allowedNamespaces[][]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].allowedTables[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].bearerSecretRefs[].key": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].bearerSecretRefs[].name": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].connectionName": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].endpoint.allowRedirects": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].endpoint.allowedResolvedCidrs[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].endpoint.denyCidrs[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].endpoint.origin": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.catalogRules[].serviceAccounts[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].allowedPrefixes[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].bigQueryWriteModes[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].bucket": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].connectionKind": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].connectionName": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].datasets[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].federationAudiences[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].federationConfigMaps[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].jobProjects[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].locations[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].project": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].purpose": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.gcpRules[].serviceAccounts[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].allowedPrefixes[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].auth.secretRefs[].accessKeyIdKey": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].auth.secretRefs[].name": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].auth.secretRefs[].secretAccessKeyKey": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].auth.secretRefs[].sessionTokenKey": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].auth.serviceAccounts[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].auth.workloadIdentityBindings[].namespace": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].auth.workloadIdentityBindings[].provider": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].auth.workloadIdentityBindings[].roleArn": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].auth.workloadIdentityBindings[].serviceAccount": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].bucket": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].connectionName": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].endpoint.allowRedirects": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].endpoint.allowedResolvedCidrs[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].endpoint.denyCidrs[]": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].endpoint.origin": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].forcePathStyle": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.authorization.connections.rules[].purpose": {
+    "dataIdentity": false,
+    "role": "current authorization gate"
+  },
+  "spec.execution.ballista.clusterName": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.configurationDigest": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.crateVersions.arrow": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.crateVersions.ballista": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.crateVersions.datafusion": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.crateVersions.objectStore": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.crateVersions.parquet": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.maxConcurrentProducers": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.ports.executorFlight": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.ports.executorShuffle": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.ports.workflowGrpc": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.ports.workflowRest": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.release": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.serviceAccounts.executor": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.serviceAccounts.scheduler": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.ballista.upstreamCommit": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.contractVersion": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.controller.artifactStoreProbeTtlSeconds": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.controller.cancellationGraceSeconds": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.controller.connectionProbeTtlSeconds": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.controller.conversionParallelism": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.controller.conversionWorkerDeadlineSeconds": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.controller.workflowActiveDeadlineSeconds": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.controller.workflowRecoveryLimit": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.controller.workflowTtlAfterTerminalSeconds": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.events.eventBusName": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].name": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].request.coverage.completeFrom": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].request.coverage.completeThrough": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].request.table.expectedDigest": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].request.table.name": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].transport.aws.queueArn": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].transport.aws.queueUrl": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].transport.aws.region": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].trigger.bucket": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].trigger.readyKeyPrefix": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.events.profiles[].trigger.readyObjectSuffix": {
+    "dataIdentity": false,
+    "role": "reserved external event configuration; no in-tree delivery consumer"
+  },
+  "spec.execution.identities.argoEventSource": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.argoSensor": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.artifactStoreProbe": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.artifactWriter": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.ballistaClusterController": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.ballistaHealthProbe": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.batchPredictor": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.connectionProbe": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.controllerManager": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.graphMaterializer": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.kserveRuntime": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.predictionMaterializer": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.tableMaterializer": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.tableStaging": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.trainer": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.trainingMaterializer": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.identities.workflowExecutor": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.images.ballistaExecutor": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.images.ballistaScheduler": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.images.batchPredictor": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.images.batchPredictorCuda": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.images.dataJob": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.images.modelServer": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.images.operator": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.images.trainer": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.images.trainerCuda": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.placementDefaults.artifactStoreProbe.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.ballistaExecutor.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.ballistaProbe.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.ballistaScheduler.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.connectorProbe.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.connectorRuntime.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.materialization.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.predictor.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.serving.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.snapshotGraph.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.snapshotTable.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementDefaults.trainer.name": {
+    "dataIdentity": false,
+    "role": "role default for execution placement"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[].preference.matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[].preference.matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[].preference.matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[].preference.matchFields[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[].preference.matchFields[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[].preference.matchFields[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[].weight": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[].matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[].matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[].matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[].matchFields[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[].matchFields[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[].matchFields[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.labelSelector.matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.labelSelector.matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.labelSelector.matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.labelSelector.matchLabels.*": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.matchLabelKeys[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.mismatchLabelKeys[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaceSelector.matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaceSelector.matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaceSelector.matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaceSelector.matchLabels.*": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaces[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.topologyKey": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[].weight": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].labelSelector.matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].labelSelector.matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].labelSelector.matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].labelSelector.matchLabels.*": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].matchLabelKeys[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].mismatchLabelKeys[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaceSelector.matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaceSelector.matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaceSelector.matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaceSelector.matchLabels.*": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaces[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[].topologyKey": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.labelSelector.matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.labelSelector.matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.labelSelector.matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.labelSelector.matchLabels.*": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.matchLabelKeys[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.mismatchLabelKeys[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaceSelector.matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaceSelector.matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaceSelector.matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaceSelector.matchLabels.*": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.namespaces[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].podAffinityTerm.topologyKey": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[].weight": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].labelSelector.matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].labelSelector.matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].labelSelector.matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].labelSelector.matchLabels.*": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].matchLabelKeys[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].mismatchLabelKeys[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaceSelector.matchExpressions[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaceSelector.matchExpressions[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaceSelector.matchExpressions[].values[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaceSelector.matchLabels.*": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].namespaces[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[].topologyKey": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.allowedRoles[]": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.nodeSelector.*": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.tolerations[].effect": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.tolerations[].key": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.tolerations[].operator": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.tolerations[].tolerationSeconds": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.placementTemplates.*.tolerations[].value": {
+    "dataIdentity": false,
+    "role": "installation-approved pod placement for frozen execution"
+  },
+  "spec.execution.programs.graphSnapshot.programId": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.programs.graphSnapshot.version": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.programs.predictionRun.programId": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.programs.predictionRun.version": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.programs.tableSnapshot.programId": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.programs.tableSnapshot.version": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.programs.trainingRun.programId": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.programs.trainingRun.version": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.release.lock.digest": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.release.lock.uri": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.release.mode": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.release.promotion.digest": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.release.promotion.uri": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.serving.autoscalerClass": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.serving.clusterLocal": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.serving.deploymentMode": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.serving.runtime.name": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.serving.runtime.specDigest": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
+  "spec.execution.serving.storageHelperDisabled": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  }
+}

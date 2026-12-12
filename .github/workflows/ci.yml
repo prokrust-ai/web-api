@@ -1,0 +1,80 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.19.0
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain
+      - name: Check public dependencies, HTTP reference and chart contracts
+        run: |
+          python3 scripts/check-sdk.py
+          python3 scripts/export-http-api.py --check
+          python3 -m unittest discover -s tests -p 'test_*.py'
+          helm lint charts/web-api --strict
+          helm template prokrust charts/web-api --namespace prokrust-test > /dev/null
+      - name: Check and test Rust
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Install the pinned package manager and dependencies
+        run: |
+          npm install --global pnpm@12.18.0
+          pnpm install --frozen-lockfile
+      - name: Check, test and build the UI
+        run: |
+          pnpm run format:check
+          pnpm test
+          pnpm build
+      - name: Run Chromium browser tests
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm run test:browser --workers=2
+
+  check:
+    if: always()
+    needs: [api, ui]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require both test suites to succeed
+        env:
+          API_RESULT: ${{ needs.api.result }}
+          UI_RESULT: ${{ needs.ui.result }}
+        run: |
+          test "$API_RESULT" = success && test "$UI_RESULT" = success

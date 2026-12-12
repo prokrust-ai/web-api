@@ -1,0 +1,1704 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Prokrust Web HTTP API",
+    "version": "0.1.1"
+  },
+  "tags": [
+    {
+      "name": "web-session",
+      "description": "Use the HTTPS origin of the installed Web app as WEB_ORIGIN. The installation selects OIDC or Kubernetes bearer-token browser sessions. OIDC redirects the browser through its configured identity provider. A token session exchanges a Kubernetes bearer token for a cookie in one Web API replica. Choose the mode configured for the installation. COOKIE_JAR is a local file readable only by your user. KUBE_TOKEN is the bearer token of the Kubernetes caller.",
+      "x-title": "Web sessions"
+    },
+    {
+      "name": "performance",
+      "description": "Use these native JSON endpoints on the installed Web API to profile a workload. Set WEB_ORIGIN to the installation HTTPS origin and WORKSPACE to its Kubernetes namespace. The examples use a Kubernetes bearer token in KUBE_TOKEN. A browser with a session can send its cookie, the configured Origin, and X-Prokrust-CSRF: 1. OIDC browser calls also send X-Prokrust-Context with the selected context ID. The caller needs Kubernetes access to each resource it reads or changes. The request body limit is 16 KiB. For Download, set CAPTURE_FILE to the desired local output path.",
+      "x-title": "Performance capture HTTP API"
+    },
+    {
+      "name": "web-health",
+      "description": "The installation uses these endpoints as Kubernetes probes on the Web API listener. They report the state of this service. Inspect the readiness status of the individual workspace resource for workload health.",
+      "x-title": "Web API health"
+    }
+  ],
+  "paths": {
+    "/auth/providers": {
+      "get": {
+        "tags": [
+          "web-session"
+        ],
+        "operationId": "listProviders",
+        "summary": "List identity providers",
+        "description": "OIDC mode. Read this list before starting browser sign-in.",
+        "responses": {
+          "200": {
+            "description": "Configured providers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Provider list.",
+                  "properties": {
+                    "providers": {
+                      "type": "array",
+                      "description": "One entry per configured OIDC provider.",
+                      "items": {
+                        "type": "object",
+                        "description": "Login option.",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "Configured provider ID."
+                          },
+                          "login_url": {
+                            "type": "string",
+                            "description": "Relative URL to open in the browser to start login."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "login_url"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "providers"
+                  ]
+                },
+                "example": {
+                  "providers": [
+                    {
+                      "id": "corporate",
+                      "login_url": "/auth/login/corporate"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail \"$WEB_ORIGIN/auth/providers\""
+      }
+    },
+    "/auth/login/{id}": {
+      "get": {
+        "tags": [
+          "web-session"
+        ],
+        "operationId": "beginLogin",
+        "summary": "Start OIDC login",
+        "description": "OIDC mode. Navigate to login_url in the browser. The Web API generates the state, nonce, and PKCE verifier and stores a login transaction for five minutes.",
+        "responses": {
+          "303": {
+            "description": "Redirect to the provider authorization URL. The browser keeps the temporary __Host-prokrust-login cookie for the callback.",
+            "headers": {
+              "Location": {
+                "description": "URL to follow in the same browser window.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Browser-managed Secure, HttpOnly cookie scoped to this origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid session, callback, or identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider, session store, or access lookup is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Provider ID returned by GET /auth/providers.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/callback/{id}": {
+      "get": {
+        "tags": [
+          "web-session"
+        ],
+        "operationId": "finishLogin",
+        "summary": "Complete OIDC login",
+        "description": "OIDC mode. The identity provider redirects the same browser here after authentication. Register the matching callback URL at the provider. The Web API checks the transaction and exchanges the code.",
+        "responses": {
+          "303": {
+            "description": "Redirect to /ui/. A successful callback sets the session cookie and clears the temporary login cookie.",
+            "headers": {
+              "Location": {
+                "description": "URL to follow in the same browser window.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Browser-managed Secure, HttpOnly cookie scoped to this origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid session, callback, or identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider, session store, or access lookup is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Provider ID returned by GET /auth/providers.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "description": "Opaque state returned by the provider. It binds the callback to the original browser transaction.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "description": "Single-use authorization code issued for this login.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/session": {
+      "get": {
+        "tags": [
+          "web-session"
+        ],
+        "operationId": "restoreSession",
+        "summary": "Read the current browser session",
+        "description": "In both modes, send the session cookie on a same-origin request. The response depends on the configured mode. Restore the cookie before selecting a workspace context. Reading it does not extend its expiry.",
+        "responses": {
+          "200": {
+            "description": "Token sessions return a namespace. OIDC sessions return the identity and eligible contexts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenSession"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OidcSession"
+                    }
+                  ]
+                },
+                "examples": {
+                  "token": {
+                    "summary": "Token mode",
+                    "value": {
+                      "namespace": "example-workspace",
+                      "expires_in_seconds": 1800
+                    }
+                  },
+                  "oidc": {
+                    "summary": "OIDC identity before a workspace grant",
+                    "value": {
+                      "identity": {
+                        "provider": "corporate",
+                        "issuer": "https://identity.example.org",
+                        "subject": "example-subject",
+                        "email": null,
+                        "groups": []
+                      },
+                      "contexts": [],
+                      "installation_permissions": {
+                        "license_report": false,
+                        "license_activation": false
+                      },
+                      "expires_in_seconds": 1800
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session absent, expired, or invalid. Token mode clears the cookie."
+          },
+          "403": {
+            "description": "Cross-site request or access denied."
+          },
+          "501": {
+            "description": "Token browser sessions have no configured Web origin."
+          },
+          "503": {
+            "description": "The provider, session store, or access lookup is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcError"
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail --cookie \"$COOKIE_JAR\" \"$WEB_ORIGIN/auth/session\"",
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "web-session"
+        ],
+        "operationId": "createTokenSession",
+        "summary": "Create a token session",
+        "description": "Token mode. The Web API verifies the bearer token with a Kubernetes SelfSubjectReview and stores it server-side until the cookie expires. Token mode uses a replica-local session store. Use a protected cookie jar for a command-line session.",
+        "responses": {
+          "200": {
+            "description": "Created session. The browser receives a Secure, HttpOnly, SameSite=Strict cookie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenSession"
+                },
+                "example": {
+                  "namespace": "example-workspace",
+                  "expires_in_seconds": 3600
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "Browser-managed Secure, HttpOnly cookie scoped to this origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Kubernetes rejected the token, or the bearer header is missing."
+          },
+          "403": {
+            "description": "Invalid workspace, Origin, or CSRF header."
+          },
+          "405": {
+            "description": "OIDC mode uses browser login redirects."
+          },
+          "501": {
+            "description": "Token browser sessions have no configured Web origin."
+          },
+          "503": {
+            "description": "The token review or session store is unavailable."
+          },
+          "500": {
+            "description": "The server could not generate a session identifier."
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "description": "Send the exact configured HTTPS origin of this Web installation, without a path or trailing slash.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Prokrust-CSRF",
+            "in": "header",
+            "required": true,
+            "description": "Send the literal 1 with browser session changes and authenticated cookie-based RPC or capture requests.",
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Workspace selection.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                  }
+                },
+                "required": [
+                  "namespace"
+                ]
+              },
+              "example": {
+                "namespace": "example-workspace"
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail --cookie-jar \"$COOKIE_JAR\" -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Origin: $WEB_ORIGIN\" -H \"X-Prokrust-CSRF: 1\" -H \"Content-Type: application/json\" --data '{\"namespace\":\"example-workspace\"}' \"$WEB_ORIGIN/auth/session\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "web-session"
+        ],
+        "operationId": "endSession",
+        "summary": "End a browser session",
+        "description": "Send the current cookie and the same-origin CSRF headers. This removes the local application session. The provider controls its own login session.",
+        "responses": {
+          "200": {
+            "description": "Token mode clears the cookie. The response namespace is empty.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenSession"
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "description": "Browser-managed Secure, HttpOnly cookie scoped to this origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "OIDC mode clears the cookie. The response has no body.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Browser-managed Secure, HttpOnly cookie scoped to this origin.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The origin or CSRF check failed."
+          },
+          "501": {
+            "description": "Token browser sessions have no configured Web origin."
+          },
+          "503": {
+            "description": "The provider, session store, or access lookup is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "description": "Send the exact configured HTTPS origin of this Web installation, without a path or trailing slash.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Prokrust-CSRF",
+            "in": "header",
+            "required": true,
+            "description": "Send the literal 1 with browser session changes and authenticated cookie-based RPC or capture requests.",
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          }
+        ],
+        "x-request-example": "curl --fail -X DELETE --cookie \"$COOKIE_JAR\" -H \"Origin: $WEB_ORIGIN\" -H \"X-Prokrust-CSRF: 1\" \"$WEB_ORIGIN/auth/session\"",
+        "security": [
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "web-health"
+        ],
+        "operationId": "webLive",
+        "summary": "Check Web API liveness",
+        "description": "Use liveness to confirm the HTTP handler answers.",
+        "responses": {
+          "200": {
+            "description": "The handler returns the text ok.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "Literal ok."
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail \"$WEB_ORIGIN/healthz\""
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "web-health"
+        ],
+        "operationId": "webReady",
+        "summary": "Check Web API readiness",
+        "description": "In OIDC mode, readiness also checks the current configuration revision in the session store.",
+        "responses": {
+          "200": {
+            "description": "The handler returns the text ok.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "Literal ok."
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The OIDC configuration revision or store is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcError"
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail \"$WEB_ORIGIN/readyz\""
+      }
+    },
+    "/prokrust.performance.v1.PerformanceService/Targets": {
+      "post": {
+        "tags": [
+          "performance"
+        ],
+        "operationId": "captureTargets",
+        "summary": "List eligible containers",
+        "description": "Resolve the target as the caller and list its running containers. Use a returned pod and container when a workload has several. The scan rejects an incomplete pod inventory. Save the example body as request.json and replace the sample names and UIDs with values from your workspace.",
+        "responses": {
+          "200": {
+            "description": "Eligible running processes. An empty targets array means the server found no eligible container for this target.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Eligible containers.",
+                  "properties": {
+                    "targets": {
+                      "type": "array",
+                      "description": "Eligible running containers owned by the target.",
+                      "items": {
+                        "type": "object",
+                        "description": "Container selection.",
+                        "properties": {
+                          "podUid": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Kubernetes UID to use in spec.targetRef.podUid."
+                          },
+                          "podName": {
+                            "type": "string",
+                            "description": "Name to use when inspecting this pod in Kubernetes."
+                          },
+                          "containerName": {
+                            "type": "string",
+                            "description": "Use this container name with the pod UID in the capture request."
+                          },
+                          "imageId": {
+                            "type": "string",
+                            "description": "Runtime image identifier of this container."
+                          }
+                        },
+                        "required": [
+                          "podUid",
+                          "podName",
+                          "containerName",
+                          "imageId"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "targets"
+                  ]
+                },
+                "example": {
+                  "targets": []
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, size, identity, input limit, or unavailable requested artifact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Caller lacks permission or the active browser workspace differs."
+          },
+          "404": {
+            "description": "The Kubernetes resource does not exist."
+          },
+          "502": {
+            "description": "A Kubernetes request failed."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "JSON request for Targets.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                  },
+                  "targetRef": {
+                    "$ref": "#/components/schemas/TargetRef"
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "targetRef"
+                ]
+              },
+              "example": {
+                "namespace": "example-workspace",
+                "targetRef": {
+                  "kind": "TrainingRun",
+                  "name": "example-run",
+                  "uid": "TARGET_UID"
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Content-Type: application/json\" --data @request.json \"$WEB_ORIGIN/prokrust.performance.v1.PerformanceService/Targets\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/prokrust.performance.v1.PerformanceService/Create": {
+      "post": {
+        "tags": [
+          "performance"
+        ],
+        "operationId": "captureCreate",
+        "summary": "Create a performance capture",
+        "description": "Create a named capture on an existing workload. Copy its UID from metadata.uid for later requests. For a CPU capture with multiple eligible processes, select a pod and container from Targets. Save the example body as request.json and replace the sample names and UIDs with values from your workspace.",
+        "responses": {
+          "200": {
+            "description": "Completed the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capture"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, size, identity, input limit, or unavailable requested artifact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Caller lacks permission or the active browser workspace differs."
+          },
+          "404": {
+            "description": "The Kubernetes resource does not exist."
+          },
+          "502": {
+            "description": "A Kubernetes request failed."
+          },
+          "409": {
+            "description": "The capture name already exists in this workspace."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "JSON request for Create.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Kubernetes metadata.name of the capture in this workspace."
+                  },
+                  "spec": {
+                    "$ref": "#/components/schemas/CaptureSpec"
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "name",
+                  "spec"
+                ]
+              },
+              "example": {
+                "namespace": "example-workspace",
+                "name": "example-capture",
+                "spec": {
+                  "workspaceUid": "",
+                  "targetRef": {
+                    "kind": "TrainingRun",
+                    "name": "example-run",
+                    "uid": "TARGET_UID"
+                  },
+                  "mode": "Cpu",
+                  "durationSeconds": 30,
+                  "sampleRateHz": 49
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Content-Type: application/json\" --data @request.json \"$WEB_ORIGIN/prokrust.performance.v1.PerformanceService/Create\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/prokrust.performance.v1.PerformanceService/List": {
+      "post": {
+        "tags": [
+          "performance"
+        ],
+        "operationId": "captureList",
+        "summary": "List captures for a target",
+        "description": "List captures in the workspace whose target UID matches. The handler returns an error if the workspace list exceeds its 256-object bound. Save the example body as request.json and replace the sample names and UIDs with values from your workspace.",
+        "responses": {
+          "200": {
+            "description": "Completed the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Capture history for one target.",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "description": "Captures that refer to the requested target UID.",
+                      "items": {
+                        "$ref": "#/components/schemas/Capture"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                },
+                "example": {
+                  "items": []
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, size, identity, input limit, or unavailable requested artifact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Caller lacks permission or the active browser workspace differs."
+          },
+          "404": {
+            "description": "The Kubernetes resource does not exist."
+          },
+          "502": {
+            "description": "A Kubernetes request failed."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "JSON request for List.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                  },
+                  "targetRef": {
+                    "$ref": "#/components/schemas/TargetRef"
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "targetRef"
+                ]
+              },
+              "example": {
+                "namespace": "example-workspace",
+                "targetRef": {
+                  "kind": "TrainingRun",
+                  "name": "example-run",
+                  "uid": "TARGET_UID"
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Content-Type: application/json\" --data @request.json \"$WEB_ORIGIN/prokrust.performance.v1.PerformanceService/List\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/prokrust.performance.v1.PerformanceService/Get": {
+      "post": {
+        "tags": [
+          "performance"
+        ],
+        "operationId": "captureGet",
+        "summary": "Read a performance capture",
+        "description": "Read its current Kubernetes object. Follow status.phase until the requested result is ready. Save the example body as request.json and replace the sample names and UIDs with values from your workspace.",
+        "responses": {
+          "200": {
+            "description": "Completed the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capture"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, size, identity, input limit, or unavailable requested artifact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Caller lacks permission or the active browser workspace differs."
+          },
+          "404": {
+            "description": "The Kubernetes resource does not exist."
+          },
+          "502": {
+            "description": "A Kubernetes request failed."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "JSON request for Get.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Kubernetes metadata.name of the capture in this workspace."
+                  },
+                  "uid": {
+                    "type": "string",
+                    "description": "Kubernetes metadata.uid of the capture. Copy the UID from Create or List to detect replacement under the same name."
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "name",
+                  "uid"
+                ]
+              },
+              "example": {
+                "namespace": "example-workspace",
+                "name": "example-capture",
+                "uid": "CAPTURE_UID"
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Content-Type: application/json\" --data @request.json \"$WEB_ORIGIN/prokrust.performance.v1.PerformanceService/Get\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/prokrust.performance.v1.PerformanceService/Cancel": {
+      "post": {
+        "tags": [
+          "performance"
+        ],
+        "operationId": "captureCancel",
+        "summary": "Request capture cancellation",
+        "description": "Set the controller cancellation annotation on the exact capture. The response is the updated object. Check status.phase and status.cleanupComplete for the outcome. Save the example body as request.json and replace the sample names and UIDs with values from your workspace.",
+        "responses": {
+          "200": {
+            "description": "Completed the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capture"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, size, identity, input limit, or unavailable requested artifact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Caller lacks permission or the active browser workspace differs."
+          },
+          "404": {
+            "description": "The Kubernetes resource does not exist."
+          },
+          "502": {
+            "description": "A Kubernetes request failed."
+          },
+          "409": {
+            "description": "A newer write changed the capture during cancellation. Read it again before retrying."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "JSON request for Cancel.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Kubernetes metadata.name of the capture in this workspace."
+                  },
+                  "uid": {
+                    "type": "string",
+                    "description": "Kubernetes metadata.uid of the capture. Copy the UID from Create or List to detect replacement under the same name."
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "name",
+                  "uid"
+                ]
+              },
+              "example": {
+                "namespace": "example-workspace",
+                "name": "example-capture",
+                "uid": "CAPTURE_UID"
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Content-Type: application/json\" --data @request.json \"$WEB_ORIGIN/prokrust.performance.v1.PerformanceService/Cancel\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/prokrust.performance.v1.PerformanceService/View": {
+      "post": {
+        "tags": [
+          "performance"
+        ],
+        "operationId": "captureView",
+        "summary": "Read a CPU flame graph",
+        "description": "Load the verified JSON artifact in status.flamegraph. Inspect status first, because CUDA captures can have a trace without a CPU flame graph. Save the example body as request.json and replace the sample names and UIDs with values from your workspace.",
+        "responses": {
+          "200": {
+            "description": "Completed the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Flame"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, size, identity, input limit, or unavailable requested artifact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Caller lacks permission or the active browser workspace differs."
+          },
+          "404": {
+            "description": "The Kubernetes resource does not exist."
+          },
+          "502": {
+            "description": "A Kubernetes request failed."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "JSON request for View.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Kubernetes metadata.name of the capture in this workspace."
+                  },
+                  "uid": {
+                    "type": "string",
+                    "description": "Kubernetes metadata.uid of the capture. Copy the UID from Create or List to detect replacement under the same name."
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "name",
+                  "uid"
+                ]
+              },
+              "example": {
+                "namespace": "example-workspace",
+                "name": "example-capture",
+                "uid": "CAPTURE_UID"
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Content-Type: application/json\" --data @request.json \"$WEB_ORIGIN/prokrust.performance.v1.PerformanceService/View\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/prokrust.performance.v1.PerformanceService/Download": {
+      "post": {
+        "tags": [
+          "performance"
+        ],
+        "operationId": "captureDownload",
+        "summary": "Download the capture artifact",
+        "description": "Read the verified bytes referenced by status.artifact. The server derives Content-Type from the artifact media type. View reads a CPU flame graph separately. Save the example body as request.json and replace the sample names and UIDs with values from your workspace.",
+        "responses": {
+          "200": {
+            "description": "Completed the request.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary",
+                  "description": "Original verified profile or trace bytes."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, size, identity, input limit, or unavailable requested artifact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Caller lacks permission or the active browser workspace differs."
+          },
+          "404": {
+            "description": "The Kubernetes resource does not exist."
+          },
+          "502": {
+            "description": "A Kubernetes request failed."
+          },
+          "429": {
+            "description": "All artifact download slots are in use. Retry after an in-progress read finishes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "JSON request for Download.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Kubernetes metadata.name of the capture in this workspace."
+                  },
+                  "uid": {
+                    "type": "string",
+                    "description": "Kubernetes metadata.uid of the capture. Copy the UID from Create or List to detect replacement under the same name."
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "name",
+                  "uid"
+                ]
+              },
+              "example": {
+                "namespace": "example-workspace",
+                "name": "example-capture",
+                "uid": "CAPTURE_UID"
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Content-Type: application/json\" --data @request.json --output \"$CAPTURE_FILE\" \"$WEB_ORIGIN/prokrust.performance.v1.PerformanceService/Download\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/auth/service-account/verify": {
+      "post": {
+        "tags": [
+          "web-session"
+        ],
+        "operationId": "verifyServiceAccount",
+        "summary": "Verify a service-account token",
+        "description": "Source preview after v0.24.0-rc.1, in OIDC mode only. Run a Kubernetes SelfSubjectReview to check that the bearer belongs to a service account. The response identifies the requested workspace; Kubernetes still enforces permissions on each operation. This check creates no session.",
+        "responses": {
+          "200": {
+            "description": "Verified service-account identity. The workspace title depends on the caller being allowed to read the Namespace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Selected workspace.",
+                  "properties": {
+                    "namespace": {
+                      "type": "string",
+                      "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                    },
+                    "workspace_title": {
+                      "type": "string",
+                      "description": "Source preview. Workspace title from the prokrust.ai/workspace-title namespace annotation. Omitted if unreadable or empty. Use namespace for API operations."
+                    }
+                  },
+                  "required": [
+                    "namespace"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid workspace identifier."
+          },
+          "401": {
+            "description": "Missing or invalid bearer token, or its identity is not a Kubernetes service account."
+          },
+          "403": {
+            "description": "Origin, CSRF or Kubernetes review permission denied."
+          },
+          "503": {
+            "description": "Kubernetes could not complete the identity review."
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "description": "Send the exact configured HTTPS origin of this Web installation, without a path or trailing slash.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Prokrust-CSRF",
+            "in": "header",
+            "required": true,
+            "description": "Send the literal 1 with browser session changes and authenticated cookie-based RPC or capture requests.",
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Requested workspace.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+                  }
+                },
+                "required": [
+                  "namespace"
+                ]
+              },
+              "example": {
+                "namespace": "example-workspace"
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Origin: $WEB_ORIGIN\" -H \"X-Prokrust-CSRF: 1\" -H \"Content-Type: application/json\" --data '{\"namespace\":\"example-workspace\"}' \"$WEB_ORIGIN/auth/service-account/verify\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "TokenSession": {
+        "type": "object",
+        "description": "In token mode, a restored or new session reports its workspace and lifetime.",
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+          },
+          "expires_in_seconds": {
+            "type": "integer",
+            "description": "Seconds remaining on a restored session. Login returns the one-hour lifetime. Logout returns the common response envelope with an empty namespace; discard it after the cookie is cleared."
+          },
+          "workspace_title": {
+            "type": "string",
+            "description": "Source preview. Workspace title from the prokrust.ai/workspace-title namespace annotation. Omitted if unreadable or empty. Use namespace for API operations."
+          }
+        },
+        "required": [
+          "namespace",
+          "expires_in_seconds"
+        ]
+      },
+      "Identity": {
+        "type": "object",
+        "description": "Claims for the signed-in OIDC identity.",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "ID of the configured provider used for this login."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "Issuer that authenticated the user."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Stable subject identifier for this issuer."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Email claim, or null when the provider supplies none."
+          },
+          "groups": {
+            "type": "array",
+            "description": "Group names obtained at login and made available to access rules.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "provider",
+          "issuer",
+          "subject",
+          "email",
+          "groups"
+        ]
+      },
+      "Context": {
+        "type": "object",
+        "description": "An eligible workspace and service account. Select one for a browser request.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Opaque context ID. Send this value in X-Prokrust-Context for requests made with the OIDC session."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "Name of the workspace Kubernetes namespace. Use the namespace that contains the target resource."
+          },
+          "namespace_uid": {
+            "type": "string",
+            "description": "UID of this workspace namespace. A recreated namespace has a different UID."
+          },
+          "service_account": {
+            "type": "string",
+            "description": "Name of the Kubernetes service account selected by the access rules."
+          },
+          "service_account_uid": {
+            "type": "string",
+            "description": "UID of that service account instance."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Display label configured for this grant. Use it when showing available workspaces."
+          },
+          "workspace_title": {
+            "type": "string",
+            "description": "Source preview. Workspace title from the prokrust.ai/workspace-title namespace annotation. Omitted if unreadable or empty. Use namespace for API operations."
+          }
+        },
+        "required": [
+          "id",
+          "namespace",
+          "namespace_uid",
+          "service_account",
+          "service_account_uid",
+          "display_name"
+        ]
+      },
+      "OidcSession": {
+        "type": "object",
+        "description": "OIDC session and its current grants.",
+        "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
+          },
+          "contexts": {
+            "type": "array",
+            "description": "Currently eligible workspace contexts. An empty array means this identity has no matching access binding.",
+            "items": {
+              "$ref": "#/components/schemas/Context"
+            }
+          },
+          "expires_in_seconds": {
+            "type": "integer",
+            "description": "Seconds until this login expires. The limit is one hour or the ID token expiry, whichever comes first."
+          },
+          "installation_permissions": {
+            "type": "object",
+            "description": "Source preview. Installation-level permissions for the current OIDC identity, evaluated independently of workspace grants. When authorized, send installation LicensingService reads without a workspace context header.",
+            "properties": {
+              "license_report": {
+                "type": "boolean",
+                "description": "Allows reading installation license status and workload reports."
+              },
+              "license_activation": {
+                "type": "boolean",
+                "description": "Allows reading installation activation status."
+              }
+            },
+            "required": [
+              "license_report",
+              "license_activation"
+            ]
+          }
+        },
+        "required": [
+          "identity",
+          "contexts",
+          "expires_in_seconds",
+          "installation_permissions"
+        ]
+      },
+      "OidcError": {
+        "type": "object",
+        "description": "OIDC failure response.",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Application reason, such as invalid_callback or context_revoked."
+          },
+          "code": {
+            "type": "string",
+            "description": "Transport error category, such as unauthenticated or permission_denied."
+          },
+          "message": {
+            "type": "string",
+            "description": "Text of the application reason."
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "message"
+        ]
+      },
+      "CaptureError": {
+        "type": "object",
+        "description": "Failure from the native capture handler.",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Reason the request failed. Inspect workspace permissions, the current target UID, or the artifact state it identifies."
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "TargetRef": {
+        "type": "object",
+        "description": "Workspace workload and its exact Kubernetes identity. [PerformanceCapture fields](/reference/kubernetes/platform.prokrust.ai/v1beta1/performancecapture/)",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Select the workload type. ConnectorService means the Service belonging to an installation-managed connector.",
+            "enum": [
+              "SnapshotBuild",
+              "TrainingRun",
+              "PredictionRun",
+              "InferenceEndpoint",
+              "BallistaCluster",
+              "ConnectorService"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Kubernetes name of the workload or connector Service in this workspace."
+          },
+          "uid": {
+            "type": "string",
+            "description": "Kubernetes UID of that target. Read it from metadata.uid so a replacement cannot be profiled by mistake."
+          },
+          "attemptUid": {
+            "type": "string",
+            "description": "Limit the capture to one execution attempt when the workload has retried."
+          },
+          "podUid": {
+            "type": "string",
+            "description": "Use the UID returned by Targets to select a specific pod."
+          },
+          "containerName": {
+            "type": "string",
+            "description": "Use the name from Targets to select one container in that pod."
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "uid"
+        ],
+        "additionalProperties": false
+      },
+      "CaptureSpec": {
+        "type": "object",
+        "description": "Installed PerformanceCapture specification. [Full configuration and validation](/reference/kubernetes/platform.prokrust.ai/v1beta1/performancecapture/)",
+        "properties": {
+          "workspaceUid": {
+            "type": "string",
+            "description": "Required string in the submitted shape. Pass an empty string as the Web app does. The server replaces it with the workspace namespace UID before creation."
+          },
+          "targetRef": {
+            "$ref": "#/components/schemas/TargetRef"
+          },
+          "mode": {
+            "type": "string",
+            "description": "Choose Cpu for a running process or Cuda for a training capture armed before the selected steps.",
+            "enum": [
+              "Cpu",
+              "Cuda"
+            ]
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "description": "Length of a CPU capture window in seconds.",
+            "minimum": 5,
+            "maximum": 120,
+            "default": 30
+          },
+          "sampleRateHz": {
+            "type": "integer",
+            "description": "CPU sample frequency in Hz. Lower the rate to collect fewer samples.",
+            "minimum": 19,
+            "maximum": 99,
+            "default": 49
+          },
+          "trigger": {
+            "type": "object",
+            "description": "Optional CUDA training window. Use step numbers for the current runtime.",
+            "properties": {
+              "stage": {
+                "type": "string",
+                "description": "Reserved stage selector. The CUDA controller reports a stage or epoch trigger as unsupported; use step-based triggers."
+              },
+              "firstStep": {
+                "type": "integer",
+                "description": "First training step to capture."
+              },
+              "stepCount": {
+                "type": "integer",
+                "description": "Number of training steps to record."
+              },
+              "epoch": {
+                "type": "integer",
+                "description": "Reserved epoch selector. Select firstStep and stepCount instead; the CUDA controller reports a stage or epoch trigger as unsupported."
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspaceUid",
+          "targetRef",
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "Capture": {
+        "type": "object",
+        "description": "Kubernetes PerformanceCapture returned by the API server. Use metadata.name and metadata.uid for later requests, and status.phase, status.artifact, and status.flamegraph to locate results. [Full resource fields and status](/reference/kubernetes/platform.prokrust.ai/v1beta1/performancecapture/)"
+      },
+      "Flame": {
+        "type": "object",
+        "description": "Verified JSON profile returned from the profiling backend. The backend can supply additional format fields.",
+        "properties": {
+          "flamegraph": {
+            "type": "object",
+            "description": "Tree encoded as a frame-name table and depth levels.",
+            "properties": {
+              "names": {
+                "type": "array",
+                "description": "Frame names referred to by the level entries.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "levels": {
+                "type": "array",
+                "description": "One level per stack depth.",
+                "items": {
+                  "type": "object",
+                  "description": "Encoded level.",
+                  "properties": {
+                    "values": {
+                      "type": "array",
+                      "description": "Encoded frame offsets, widths, self counts, and indexes into names in the profiling backend format.",
+                      "items": {}
+                    }
+                  },
+                  "required": [
+                    "values"
+                  ]
+                }
+              },
+              "total": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Total sampled weight. A zero count means no samples were collected."
+              }
+            },
+            "required": [
+              "names",
+              "levels",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "flamegraph"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "KubernetesBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Kubernetes bearer token for the caller."
+      },
+      "BrowserSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-prokrust-session",
+        "description": "Secure HttpOnly cookie set by the Web API for this browser session."
+      }
+    }
+  }
+}
