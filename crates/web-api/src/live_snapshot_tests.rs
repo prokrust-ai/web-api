@@ -76,7 +76,7 @@ async fn snapshot_commands_enforce_real_rbac_identity_schema_and_read_only_activ
         .create(&PostParams::default(), &target)
         .await
         .unwrap();
-    let uid = target.metadata.uid.unwrap();
+    let uid = target.metadata.uid.clone().unwrap();
     let request = RetrySnapshotRequest {
         namespace: namespace.clone(),
         kind: "TableSnapshot".into(),
@@ -85,6 +85,51 @@ async fn snapshot_commands_enforce_real_rbac_identity_schema_and_read_only_activ
         request_id: "live-request-123".into(),
         ..Default::default()
     };
+    // Retry requires an exact failed attempt whose cleanup has completed.
+    assert_eq!(
+        snapshot_build::retry(&state, caller.clone(), request.clone())
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::FailedPrecondition
+    );
+    let builds = api(admin.clone(), &namespace, Kind::SnapshotBuild);
+    let prior_name = format!("{identity}-first");
+    let prior: DynamicObject = serde_json::from_value(json!({
+        "apiVersion": "data.prokrust.ai/v1beta1",
+        "kind": "SnapshotBuild",
+        "metadata": {"namespace": namespace, "name": prior_name},
+        "spec": {"request": {
+            "requestId": "live-first-attempt",
+            "snapshotRef": {"kind": request.kind, "name": identity, "uid": uid},
+            "dataRequestDigest": snapshot_build::data_request_digest(&target).unwrap(),
+            "ordinal": 1
+        }}
+    }))
+    .unwrap();
+    let prior = builds.create(&PostParams::default(), &prior).await.unwrap();
+    builds
+        .patch_status(
+            &prior_name,
+            &PatchParams::default(),
+            &Patch::Merge(json!({"status": {
+                "phase": "Failed",
+                "cleanup": "Clean",
+                "observedGeneration": prior.metadata.generation.unwrap()
+            }})),
+        )
+        .await
+        .unwrap();
+    snapshots.patch_status(
+        &identity,
+        &PatchParams::default(),
+        &Patch::Merge(json!({"status": {
+            "phase": "Failed",
+            "observedGeneration": target.metadata.generation.unwrap(),
+            "lastAttemptOrdinal": 1,
+            "lastBuildRef": {"name": prior_name, "uid": prior.metadata.uid.unwrap(), "ordinal": 1}
+        }})),
+    ).await.unwrap();
     let build = snapshot_build::retry(&state, caller.clone(), request.clone())
         .await
         .unwrap();
@@ -104,12 +149,15 @@ async fn snapshot_commands_enforce_real_rbac_identity_schema_and_read_only_activ
             .code,
         ErrorCode::FailedPrecondition
     );
-    let builds = api(admin.clone(), &namespace, Kind::SnapshotBuild);
+    assert_eq!(
+        builds.get(&build.name).await.unwrap().data["spec"]["request"]["ordinal"],
+        2
+    );
     let immutable = builds
         .patch(
             &build.name,
             &PatchParams::default(),
-            &Patch::Merge(json!({"spec":{"request":{"ordinal":2}}})),
+            &Patch::Merge(json!({"spec":{"request":{"ordinal":3}}})),
         )
         .await
         .unwrap_err();
@@ -215,6 +263,10 @@ async fn snapshot_commands_enforce_real_rbac_identity_schema_and_read_only_activ
     );
     builds
         .delete(&build.name, &DeleteParams::default())
+        .await
+        .unwrap();
+    builds
+        .delete(&prior_name, &DeleteParams::default())
         .await
         .unwrap();
     snapshots
