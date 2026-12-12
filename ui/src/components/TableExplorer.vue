@@ -19,7 +19,7 @@ import { healthSummary } from '../resource-health'
 import { columns, draft, type Endpoint } from '../relationships'
 import { useList, field, text } from '../resources'
 import { sourceTableName } from '../table-definition'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 
 const props = defineProps<{ resource: Resource }>()
 const emit = defineEmits<{

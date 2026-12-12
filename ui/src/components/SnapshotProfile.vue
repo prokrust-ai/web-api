@@ -5,7 +5,7 @@ import Button from 'primevue/button'
 import UiIcon from './UiIcon.vue'
 import { catalog, options, errorText } from '../api'
 import { field, text } from '../resources'
-import type { GetTableSnapshotProfileResponse } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { GetTableSnapshotProfileResponse } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{
   namespace: string
   name: string

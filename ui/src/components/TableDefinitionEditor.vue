@@ -17,7 +17,7 @@ import {
   frozenDefinition,
   makeIdSpec,
 } from '../table-definition'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import type { JsonObject } from '@bufbuild/protobuf'
 const props = defineProps<{ resource: Resource; focusColumn?: string; makeIdColumn?: string }>()
 const emit = defineEmits<{

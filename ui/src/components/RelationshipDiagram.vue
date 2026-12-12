@@ -23,7 +23,7 @@ import {
   type Endpoint,
   type GraphDraft,
 } from '../relationships'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{
   name: string
   draft: GraphDraft

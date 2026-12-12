@@ -64,9 +64,9 @@ release signature.
 | [crates/connector-control](crates/connector-control) | Provider discovery, endpoint selection and authenticated runtime connections |
 
 Both browser and API use generated SDKs from
-[control-api](https://buf.build/prokrust/control-api). The Rust client
+[control](https://buf.build/prokrust/control). The Rust client
 uses the [connector SDK](https://github.com/prokrust-ai/connector-sdk)
-for the [connector-api](https://buf.build/prokrust/connector-api) wire
+for the [connector](https://buf.build/prokrust/connector) wire
 types, canonical encoding and runtime identities.
 `Cargo.lock` and `ui/pnpm-lock.yaml` pin public downloads.
 When updating a schema, record the full Buf commit in
@@ -88,7 +88,7 @@ Check the documented operations against the source with
 ## License
 
 The Prokrust code in this repository and the schemas in
-[buf.build/prokrust/control-api](https://buf.build/prokrust/control-api)
-and [buf.build/prokrust/connector-api](https://buf.build/prokrust/connector-api)
+[buf.build/prokrust/control](https://buf.build/prokrust/control)
+and [buf.build/prokrust/connector](https://buf.build/prokrust/connector)
 are licensed under [Apache-2.0](LICENSE). Third-party software and fonts
 retain their own licenses. See [NOTICE](NOTICE).

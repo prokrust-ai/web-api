@@ -2,7 +2,7 @@ import { inject, type InjectionKey } from 'vue'
 import type {
   ActivityNode,
   GetActivityExecutionResponse,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 
 export type ActivityGroup = 'Active' | 'Needs attention' | 'Finished'
 // Mirrors the API's pre-pagination state groups for locally loaded roots.

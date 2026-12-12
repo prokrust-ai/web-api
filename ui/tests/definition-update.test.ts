@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, test, expect, vi } from 'vitest'
 import { create } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
-import { ResourceSchema } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import { ResourceSchema } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { catalog, connect, disconnect } from '../src/api'
 import { updateWithBaseline, DefinitionConflict } from '../src/definition-update'
 import { cloneObject, fieldChanges, sameObject } from '../src/object-draft'

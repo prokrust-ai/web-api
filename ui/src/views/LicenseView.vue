@@ -13,7 +13,7 @@ import {
   LicenseReportState,
   type LicenseStatus,
   type LicenseWorkloadUsage,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
 
 defineProps<{ embedded?: boolean }>()
 

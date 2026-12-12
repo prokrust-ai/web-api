@@ -44,12 +44,12 @@ def check(root):
     require(sources == [f"git+{SDK}?rev={rev}#{rev}"], "Connector SDK commit mismatch")
 
     for module in ("control", "connector"):
-        require(pins[module]["module"] == f"buf.build/prokrust/{module}-api", "Unexpected Buf module")
+        require(pins[module]["module"] == f"buf.build/prokrust/{module}", "Unexpected Buf module")
         commit = pins[module]["commit"]
         require(re.fullmatch("[0-9a-f]{32}", commit), "Invalid schema commit")
         versions = []
         for alias, generator in (("proto_sdk", "anthropics_buffa"), ("connect_sdk", "connectrpc_rust")):
-            name = f"prokrust_{module}-api_{generator}"
+            name = f"prokrust_{module}_{generator}"
             version = generated.pop(name)
             if module == "control":
                 dep = rust[alias]
@@ -57,7 +57,7 @@ def check(root):
                         and dep["version"] == "=" + version, "Rust control client pin mismatch")
             versions.append(version)
         if module == "control":
-            versions.append(browser["@buf/prokrust_control-api.bufbuild_es"])
+            versions.append(browser["@buf/prokrust_control.bufbuild_es"])
         for version in versions:
             require(re.fullmatch(r"\d+\.\d+\.\d+-\d{14}-" + commit[:12] + r"\.\d+", version),
                     f"{module} client built from a different schema revision")

@@ -11,7 +11,7 @@ import { catalog, resourceApi, session, options, errorText, type Kind } from '..
 import { cloneObject } from '../object-draft'
 import { randomId } from '../random-id'
 import { updateDefinition, DefinitionConflict } from '../definition-update'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{
   kind: Kind
   name: string

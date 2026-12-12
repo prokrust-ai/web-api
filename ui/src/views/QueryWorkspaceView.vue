@@ -12,7 +12,7 @@ import { queryContextKey, queryKinds } from '../query-context'
 import { forgetQuery } from '../recent-queries'
 import { queryResources } from '../query-lineage'
 import { phase, text } from '../resources'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const route = useRoute(),
   router = useRouter()
 const query = ref<Resource>(),

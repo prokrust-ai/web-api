@@ -9,7 +9,7 @@ import RefreshButton from './RefreshButton.vue'
 import Message from 'primevue/message'
 import { type Kind } from '../api'
 import { useList, ready, phase } from '../resources'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{
   kind: Kind
   label: string

@@ -10,7 +10,7 @@ import { resourceApi, options, session, errorText } from '../api'
 import { useQueryContext } from '../query-context'
 import { ready, field, text } from '../resources'
 import { queryResourceLocation, queryListLocation } from '../query-resource-navigation'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const route = useRoute(),
   router = useRouter(),
   selected = ref<Resource>(),

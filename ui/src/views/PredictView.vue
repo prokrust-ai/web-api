@@ -36,7 +36,7 @@ import { field, object, ready, text } from '../resources'
 import { sourceIntent, validateInputSources, type SourceKind } from '../source-selection'
 import InputSourcePicker from '../components/InputSourcePicker.vue'
 import { validName, defaultResourceBudget, validateLicensedResources, timestamp } from '../forms'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const route = useRoute(),
   router = useRouter()
 const context = useQueryContext()

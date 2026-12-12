@@ -1,5 +1,5 @@
 import { create, type JsonObject } from '@bufbuild/protobuf'
-import { ResourceSchema } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import { ResourceSchema } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { expect, test } from 'vitest'
 import { queryResources } from '../src/query-lineage'
 

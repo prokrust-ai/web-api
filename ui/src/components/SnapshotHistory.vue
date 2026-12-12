@@ -6,7 +6,7 @@ import UiIcon from './UiIcon.vue'
 import Message from 'primevue/message'
 import { catalog, options, session, errorText, type Kind } from '../api'
 import { field, text, phase } from '../resources'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{
   snapshotKind: 'TableSnapshot' | 'GraphSnapshot'
   parent?: Resource

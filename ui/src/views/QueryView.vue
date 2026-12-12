@@ -19,7 +19,7 @@ import { refreshRecentQueries } from '../recent-queries'
 import { useQueryContext } from '../query-context'
 import { ready, field, object, array, text } from '../resources'
 import { validName } from '../forms'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { queryDefinitionLocation } from '../query-resource-navigation'
 const router = useRouter()
 const context = useQueryContext()

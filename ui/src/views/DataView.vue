@@ -21,7 +21,7 @@ import SnapshotHistory from '../components/SnapshotHistory.vue'
 import SnapshotPreparation from '../components/SnapshotPreparation.vue'
 import UiIcon from '../components/UiIcon.vue'
 import type { Kind } from '../api'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const tabs: { kind: Kind; label: string; path: string }[] = [
   { kind: 'Table', label: 'Tables', path: 'tables' },
   { kind: 'TableSnapshot', label: 'Table snapshots', path: 'table-snapshots' },

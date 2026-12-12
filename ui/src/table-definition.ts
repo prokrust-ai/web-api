@@ -1,4 +1,4 @@
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import type { JsonObject } from '@bufbuild/protobuf'
 import { array, field, object, text } from './resources'
 import { sameObject } from './object-draft'

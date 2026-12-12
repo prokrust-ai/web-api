@@ -5,7 +5,7 @@ import {
   ArtifactFileSchema,
   DownloadArtifactFileResponseSchema,
   PreviewValueSchema,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { connect, disconnect, options, session } from '../src/api'
 import { ready, phase, licenseAdmission, previewValue } from '../src/resources'
 import { integers, seeds, parseObject, resources, timestamp } from '../src/forms'

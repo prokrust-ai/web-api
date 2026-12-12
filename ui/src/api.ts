@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
-import { LicensingService } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
-import { ProviderCatalogService } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
+import { LicensingService } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/licensing_pb'
+import { ProviderCatalogService } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
 import {
   createClient,
   createContextKey,
@@ -14,7 +14,7 @@ import {
   CatalogService,
   TrainingService,
   PredictionService,
-} from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+} from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 
 type BrowserIdentity = {
   provider: string

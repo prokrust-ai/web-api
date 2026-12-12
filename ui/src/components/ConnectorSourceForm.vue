@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, useId, watch } from 'vue'
 import type { JsonObject } from '@bufbuild/protobuf'
-import type { ConnectorProvider } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
-import type { Resource } from '@buf/prokrust_control-api.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import type { ConnectorProvider } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/providers_pb'
+import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import Button from 'primevue/button'
 import RefreshButton from './RefreshButton.vue'
 import UiIcon from './UiIcon.vue'
