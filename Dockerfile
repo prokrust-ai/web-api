@@ -27,13 +27,27 @@ RUN apt-get update \
     && sh /opt/prokrust-build/install.sh "$TARGETARCH"
 WORKDIR /build/prokrust
 
-FROM tools AS build
+# Keep all workspace manifests, excluding application sources and the promoted version.
+FROM tools AS recipe
+RUN --mount=type=bind,target=/source \
+    cd /source && cp --parents Cargo.toml Cargo.lock rust-toolchain.toml crates/*/Cargo.toml /build/prokrust/ && \
+    cd /build/prokrust && \
+    sed -i '/^\[workspace.package\]$/,/^\[/ s/^version = .*/version = "0.0.0"/' Cargo.toml && \
+    sed -i '/^name = "prokrust-web-api"$/ { n; s/.*/version = "0.0.0"/; }' Cargo.lock
+
+FROM tools AS dependencies
+COPY --from=recipe /build/prokrust/ ./
+RUN for crate in crates/*; do mkdir "$crate/src" && touch "$crate/src/lib.rs"; done && \
+    cargo build --locked --release --target "$CARGO_BUILD_TARGET" --package prokrust-web-api --lib && \
+    cargo metadata --locked --no-deps --format-version=1 | jq -r '.packages[].name' | \
+      xargs -n1 cargo clean --locked --release --target "$CARGO_BUILD_TARGET" -p
+
+FROM dependencies AS build
 COPY build-tools/with-cache.sh /opt/prokrust-build/with-cache.sh
 COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
 COPY crates crates
-ARG SOURCE_DATE_EPOCH=0
 ARG PROKRUST_BUILD_VERSION=1.0.0-dev
-ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} PROKRUST_BUILD_VERSION=${PROKRUST_BUILD_VERSION}
+ENV PROKRUST_BUILD_VERSION=${PROKRUST_BUILD_VERSION}
 RUN --mount=type=cache,id=web-api-${TARGETARCH}-rust-1.97.1,sharing=locked,target=/var/cache/prokrust-sccache \
     test -n "$PROKRUST_BUILD_VERSION" && \
     sh /opt/prokrust-build/with-cache.sh application cargo build --locked --release --timings \
