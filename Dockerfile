@@ -46,9 +46,8 @@ FROM dependencies AS build
 COPY build-tools/with-cache.sh /opt/prokrust-build/with-cache.sh
 COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
 COPY crates crates
-ARG PROKRUST_SOURCE_DATE_EPOCH=0
 ARG PROKRUST_BUILD_VERSION=1.0.0-dev
-ENV SOURCE_DATE_EPOCH=${PROKRUST_SOURCE_DATE_EPOCH} PROKRUST_BUILD_VERSION=${PROKRUST_BUILD_VERSION}
+ENV PROKRUST_BUILD_VERSION=${PROKRUST_BUILD_VERSION}
 RUN --mount=type=cache,id=web-api-${TARGETARCH}-rust-1.97.1,sharing=locked,target=/var/cache/prokrust-sccache \
     test -n "$PROKRUST_BUILD_VERSION" && \
     sh /opt/prokrust-build/with-cache.sh application cargo build --locked --release --timings \
