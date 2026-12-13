@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQueryContext } from '../query-context'
-import { queryResourceLocation } from '../query-resource-navigation'
+import { queryParent } from '../query-lineage'
+import { queryDefinitionLocation, queryResourceLocation } from '../query-resource-navigation'
 const queryContext = useQueryContext()
 import FieldTree from './FieldTree.vue'
 import SnapshotProfile from './SnapshotProfile.vue'
@@ -85,6 +86,7 @@ const live = ref<Resource>(props.resource),
   refreshing = ref(false),
   deleted = ref(false),
   deletionRequested = ref(false)
+const parentQuery = computed(() => queryParent(props.kind, live.value))
 const cancelVisible = ref(false),
   cancelling = ref(false),
   targets = ref<LogTarget[]>([]),
@@ -525,9 +527,28 @@ function stopLogs() {
       <Message v-if="error" severity="error" role="alert">{{ error }}</Message><Message
         v-if="(deletionRequested || live.deletionTimestamp) && !deleted"
         severity="warn"
-        >Deletion requested. The record remains until controller-owned finalizers complete; stored
-        artifacts follow retention policy.</Message
       >
+        <template
+          v-if="
+            kind === 'PredictionQuery' && live.annotations['ml.prokrust.ai/query-cascade-progress']
+          "
+        >
+          {{ live.annotations['ml.prokrust.ai/query-cascade-progress'] }}
+        </template>
+        <template v-else>
+          Deletion requested. The record remains until controller-owned finalizers complete. Stored
+          artifacts follow retention policy.
+        </template>
+      </Message>
+      <p
+        v-if="parentQuery && !deleted && !queryContext && (kind !== 'Model' || inInspector)"
+        class="muted"
+      >
+        {{ kind === 'PredictionRun' ? 'Scoring query' : 'Training query' }}
+        <RouterLink :to="queryDefinitionLocation(parentQuery)">
+          {{ parentQuery.name }}
+        </RouterLink>
+      </p>
       <p v-if="watchMessage && trainingView === 'configuration'" class="muted" role="status">
         {{ watchMessage }}
       </p>

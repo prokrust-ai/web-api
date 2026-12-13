@@ -19,7 +19,7 @@ use kube::{
 use serde_json::Value;
 use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_INVENTORY: usize = 10_000;
+pub(crate) const MAX_INVENTORY: usize = 10_000;
 const KINDS: &[(&str, Kind, &str)] = &[
     ("SnapshotBuild", Kind::SnapshotBuild, "snapshotbuilds"),
     ("ArtifactStore", Kind::ArtifactStore, "artifactstores"),
@@ -52,7 +52,7 @@ const KINDS: &[(&str, Kind, &str)] = &[
 fn err(code: ErrorCode, message: &str) -> ConnectError {
     ConnectError::new(code, message)
 }
-fn kind(value: &str) -> Result<(Kind, &'static str), ConnectError> {
+pub(crate) fn kind(value: &str) -> Result<(Kind, &'static str), ConnectError> {
     KINDS
         .iter()
         .find(|(name, _, _)| *name == value)
@@ -295,12 +295,15 @@ fn references(
                     })
         }
         "Model" => r("/trainingRunRef", "TrainingRun"),
-        "PredictionRun" => connection_ref(
-            &spec["output"]["destination"]["connectionRef"],
-            target_kind,
-            name,
-            uid,
-        ),
+        "PredictionRun" => {
+            r("/queryRef", "PredictionQuery")
+                || connection_ref(
+                    &spec["output"]["destination"]["connectionRef"],
+                    target_kind,
+                    name,
+                    uid,
+                )
+        }
         "InferenceEndpoint" => {
             matches_ref(
                 &object.data["status"]["resolved"]["modelRef"],
@@ -419,7 +422,9 @@ fn consumer_kinds(target: &str) -> Vec<(&'static str, Kind)> {
                     | "InferenceEndpoint"
                     | "SnapshotBuild"
             ),
-            "PredictionQuery" => matches!(*source, "TrainingRun" | "TrainingStudy"),
+            "PredictionQuery" => {
+                matches!(*source, "TrainingRun" | "TrainingStudy" | "PredictionRun")
+            }
             "TrainingRun" => matches!(
                 *source,
                 "Model" | "TrainingStudy" | "PredictionRun" | "InferenceEndpoint"
@@ -448,6 +453,15 @@ pub(crate) async fn allowed(
     resource: &str,
     name: &str,
 ) -> Option<bool> {
+    allowed_verb(client, namespace, resource, name, "delete").await
+}
+pub(crate) async fn allowed_verb(
+    client: Client,
+    namespace: &str,
+    resource: &str,
+    name: &str,
+    verb: &str,
+) -> Option<bool> {
     let (_, kind, _) = KINDS.iter().find(|(_, _, plural)| *plural == resource)?;
     let identity = kind.resource();
     let review = SelfSubjectAccessReview {
@@ -456,7 +470,7 @@ pub(crate) async fn allowed(
                 group: Some(identity.group),
                 version: Some(identity.version),
                 resource: Some(resource.into()),
-                verb: Some("delete".into()),
+                verb: Some(verb.into()),
                 name: Some(name.into()),
                 namespace: Some(namespace.into()),
                 ..Default::default()
@@ -479,7 +493,7 @@ pub(crate) async fn allowed(
         Some(result.allowed && !result.denied.unwrap_or(false))
     }
 }
-fn inventory_error(error: kube::Error) -> ConnectError {
+pub(crate) fn inventory_error(error: kube::Error) -> ConnectError {
     if matches!(&error,kube::Error::Api(e) if e.code==403) {
         err(
             ErrorCode::PermissionDenied,
@@ -581,6 +595,9 @@ fn propagation(kind: &str) -> PropagationPolicy {
     }
 }
 fn retention_notice(kind: &str) -> String {
+    if kind == "PredictionQuery" {
+        return "Query deletion uses orphan propagation and requires an explicit cascade when dependants exist. Explicit cascade cancels active work and removes the reviewed records and their execution Workflows. Shared snapshots, source data and externally stored artifacts are retained.".into();
+    }
     let propagation = if background_kind(kind) {
         "Execution deletion requests background propagation: controller finalizers govern shutdown, then Kubernetes may remove owned execution Workflows and runtime history."
     } else {
@@ -668,7 +685,41 @@ pub(crate) async fn review(
     let permission = allowed(client.clone(), &req.namespace, plural, &req.name).await;
     let mut reason = blocked(&object, &req.kind).unwrap_or("").to_string();
     let mut dependants = Vec::new();
-    if permission == Some(true) && reason.is_empty() {
+    let mut query_cascade = None;
+    if req.kind == "PredictionQuery" && permission == Some(true) && reason.is_empty() {
+        // Ordinary removal and cascade authorization are independent. A fully
+        // reviewed query with children is eligible only for the latter.
+        match tokio::time::timeout(
+            TIMEOUT,
+            crate::query_deletion::review(client.clone(), &req.namespace, &object),
+        )
+        .await
+        {
+            Ok(Ok(value)) => {
+                dependants = value.children.clone();
+                for blocker in &value.blockers {
+                    if !dependants.iter().any(|item| item.uid == blocker.uid) {
+                        dependants.push(blocker.clone());
+                    }
+                }
+                if !dependants.is_empty() {
+                    reason = if value.allowed {
+                        "This query has dependants. Review them before choosing cascade deletion."
+                            .into()
+                    } else {
+                        value.reason.clone()
+                    };
+                    query_cascade = Some(value);
+                }
+            }
+            Ok(Err(error)) => {
+                reason = error
+                    .message
+                    .unwrap_or_else(|| "Query dependency review failed".into())
+            }
+            Err(_) => reason = "Query dependency review timed out. Retry before deleting.".into(),
+        }
+    } else if permission == Some(true) && reason.is_empty() {
         match tokio::time::timeout(TIMEOUT,list_dependants(client.clone(),&req.namespace,&req.kind,&req.name,&req.uid)).await {
             Ok(Ok(values))=>{dependants=values;if !dependants.is_empty() {reason="Referenced by other resources or retained by active execution; finish that work or resolve its references before deletion".into();}},
             Ok(Err(e))=>reason=e.message.unwrap_or_else(|| "Dependency inventory failed; deletion is unavailable until a complete review succeeds".into()),
@@ -729,6 +780,7 @@ pub(crate) async fn review(
         resource: Some(project(object)?).into(),
         dependants,
         study_children: study_children.into(),
+        query_cascade: query_cascade.into(),
         ..Default::default()
     })
 }
@@ -741,6 +793,12 @@ pub(crate) async fn remove(
         return Err(err(
             ErrorCode::InvalidArgument,
             "resource_version is required",
+        ));
+    }
+    if req.query_cascade.is_set() && kind_name != "PredictionQuery" {
+        return Err(err(
+            ErrorCode::InvalidArgument,
+            "A query cascade is only valid for PredictionQuery",
         ));
     }
     if req.study_children.is_set() && kind_name != "TrainingStudy" {
@@ -760,13 +818,30 @@ pub(crate) async fn remove(
         },
     )
     .await?;
-    if !checked.allowed {
+    if req.query_cascade.is_set() {
+        let review = checked.query_cascade.as_option().ok_or_else(|| {
+            err(
+                ErrorCode::FailedPrecondition,
+                if checked.reason.is_empty() {
+                    "No reviewed query children are available"
+                } else {
+                    &checked.reason
+                },
+            )
+        })?;
+        if !review.allowed {
+            return Err(err(ErrorCode::FailedPrecondition, &review.reason));
+        }
+    } else if !checked.allowed {
         return Err(err(ErrorCode::FailedPrecondition, &checked.reason));
     }
     let Some(resource) = checked.resource.as_option() else {
         return Err(err(ErrorCode::Internal, "Deletion review has no resource"));
     };
-    if !req.study_children.is_set() && resource.resource_version != req.resource_version {
+    if !req.study_children.is_set()
+        && !req.query_cascade.is_set()
+        && resource.resource_version != req.resource_version
+    {
         return Err(err(
             ErrorCode::Aborted,
             "Resource changed; review deletion again",
@@ -774,7 +849,25 @@ pub(crate) async fn remove(
     }
     let (kind, _) = kind(kind_name)?;
     let mut version = req.resource_version.clone();
-    if req.study_children.is_set() {
+    if req.query_cascade.is_set() {
+        let approval = checked
+            .query_cascade
+            .as_option()
+            .ok_or_else(|| err(ErrorCode::Internal, "Query review missing"))?;
+        let object = api(client.clone(), &req.namespace, kind)
+            .get(&req.name)
+            .await
+            .map_err(kube_error)?;
+        let persisted =
+            crate::query_deletion::persist(client.clone(), object, &req, approval).await?;
+        version = persisted.metadata.resource_version.clone().ok_or_else(|| {
+            err(
+                ErrorCode::DataLoss,
+                "Query deletion intent lacks resource version",
+            )
+        })?;
+        checked.resource = Some(project(persisted)?).into();
+    } else if req.study_children.is_set() {
         let child_review = checked
             .study_children
             .as_option()

@@ -11,6 +11,8 @@ mod kubernetes;
 mod licensing;
 mod performance;
 mod placement;
+mod query_deletion;
+mod query_inventory;
 mod query_list;
 mod services;
 mod session;

@@ -127,3 +127,41 @@ test('query definition navigation protects unsaved edits', async ({ page }) => {
     .click()
   await expect(page).toHaveURL(/\/runs\?queryUid=/)
 })
+
+test('a retained model links to its training query while an explicit scoring query owns the batch', async ({
+  page,
+}) => {
+  const mock = await fixture(page)
+  const scoring = resource('scoring-query', mock.query.spec)
+  mock.records.PredictionQuery!.push(scoring)
+  mock.records.TrainingRun = []
+  mock.model.status.trainingQueryRef = { name: mock.query.name, uid: mock.query.uid }
+  const batch = mock.records.PredictionRun![0]!
+  batch.spec.queryRef = { name: scoring.name }
+  Object.assign(batch, {
+    labels: { 'ml.prokrust.ai/query-uid': scoring.uid },
+    annotations: {
+      'ml.prokrust.ai/query-ref': JSON.stringify({
+        name: scoring.name,
+        uid: scoring.uid,
+        generation: 1,
+        semanticDigest: scoring.status.semanticDigest,
+      }),
+    },
+  })
+
+  await signIn(page)
+  await navigate(page, '/queries/existing-query/models?queryUid=existing-query-uid')
+  await page.getByRole('button', { name: mock.model.name, exact: true }).click()
+  const provenance = page.getByRole('complementary', { name: 'Provenance' })
+  await expect(provenance.getByRole('link', { name: mock.query.name })).toHaveAttribute(
+    'href',
+    /\/queries\/existing-query\/definition\?queryUid=existing-query-uid$/,
+  )
+  await navigate(page, '/queries/existing-query/predictions?queryUid=existing-query-uid')
+  await expect(page.getByRole('heading', { name: 'Predictions', exact: true })).toBeVisible()
+  const entry = page.getByRole('button', { name: batch.name, exact: true })
+  await expect(entry).toHaveCount(0)
+  await navigate(page, '/queries/scoring-query/predictions?queryUid=scoring-query-uid')
+  await expect(entry).toBeVisible()
+})

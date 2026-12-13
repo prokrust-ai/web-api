@@ -37,6 +37,30 @@ sessions over HTTPS with the configured origin. See [authentication and
 RBAC](docs/oidc-access.md). For UI development, [run Vite](ui/README.md#run-locally)
 with the API as its proxy target.
 
+## Delete a prediction query
+
+Deploy the matching Operator and its query admission webhook before enabling
+query deletion. In the query's **Delete** dialog, review the exact resource
+names, active runs and blockers. Ordinary deletion requires an empty query.
+To cancel active runs and remove all listed records, select **Also delete all
+dependent resources** and type the query name. This keeps shared snapshots,
+source data and external artifact bytes.
+
+For Connect clients, call `ReviewDeletion` with the query UID. Only submit a
+cascade when `queryCascade.allowed` is true. Copy the reviewed resource
+version and the entire `queryCascade.children` list into the query deletion
+request. Supply a unique `queryCascade.requestId` of 8 to 64 characters and
+reuse it if the request is interrupted. Never infer deletion targets from a
+name or label. Models follow their training query. Predictions follow the
+explicit scoring query when supplied and otherwise the model's training query.
+
+The caller must be able to read the workspace inventory, patch and delete
+the query, and delete every target. Resolve external consumers such as serving
+endpoints first. The Operator rechecks the inventory, waits for run cleanup
+and removes the query last. Inspect `ml.prokrust.ai/query-cascade-progress`
+on the query for progress or blockers. An accepted request can continue
+after the browser closes.
+
 ## Build the container
 
 ```sh

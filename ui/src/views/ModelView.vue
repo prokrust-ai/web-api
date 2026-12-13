@@ -9,7 +9,12 @@ import UiIcon from '../components/UiIcon.vue'
 import { resourceApi, options, session, errorText } from '../api'
 import { useQueryContext } from '../query-context'
 import { ready, field, text } from '../resources'
-import { queryResourceLocation, queryListLocation } from '../query-resource-navigation'
+import { queryParent } from '../query-lineage'
+import {
+  queryDefinitionLocation,
+  queryResourceLocation,
+  queryListLocation,
+} from '../query-resource-navigation'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const route = useRoute(),
   router = useRouter(),
@@ -21,6 +26,7 @@ const modelName = computed(() => {
   return typeof name === 'string' ? name : ''
 })
 const diagnostics = computed(() => route.query.view === 'diagnostics' && Boolean(selected.value))
+const trainingQuery = computed(() => selected.value && queryParent('Model', selected.value))
 const producingRun = computed(() => ({
   name: text(field(selected.value?.spec, 'trainingRunRef.name')),
   uid: text(field(selected.value?.spec, 'trainingRunRef.uid')),
@@ -141,6 +147,14 @@ function createPredictions() {
           <div>
             <dt>Task</dt>
             <dd>{{ selected.spec?.task || 'Unavailable' }}</dd>
+          </div>
+          <div v-if="trainingQuery">
+            <dt>Training query</dt>
+            <dd>
+              <RouterLink :to="queryDefinitionLocation(trainingQuery)" class="model-link">
+                {{ trainingQuery.name }} <UiIcon name="arrow" />
+              </RouterLink>
+            </dd>
           </div>
           <div>
             <dt>Producing run</dt>
