@@ -255,7 +255,7 @@ test('history distinguishes repeated titles and labels the prediction with its p
   page,
 }) => {
   const { records, query, run, model } = await fixture(page)
-  const second = resource('repeat-name', { queryRef: { name: query.name } })
+  const second = resource('another-query-run', { queryRef: { name: query.name } })
   second.creationTimestamp = run.creationTimestamp
   records.TrainingRun!.push(second)
   for (const item of [run, second])
@@ -272,4 +272,32 @@ test('history distinguishes repeated titles and labels the prediction with its p
   await expect(history.locator('a[href*="/predictions/run/"]')).toContainText(
     'Model · Published forecast',
   )
+})
+
+test('refreshing model history removes its source link when the run was replaced', async ({
+  page,
+}) => {
+  const { query, run, model } = await fixture(page)
+  model.status.trainingQueryRef = { name: query.name, uid: query.uid }
+  await signIn(page)
+  await navigate(
+    page,
+    '/queries/' +
+      query.name +
+      '/models/' +
+      model.name +
+      '?queryUid=' +
+      query.uid +
+      '&uid=' +
+      model.uid,
+  )
+  const provenance = page.getByRole('complementary', { name: 'Provenance' })
+  const source = provenance.getByRole('link', { name: run.name })
+  const saved = page.getByRole('link', { name: 'Training history', exact: true })
+  await expect(source).toBeVisible()
+  await expect(saved).toHaveCount(0)
+  run.uid = 'replacement-uid'
+  await page.getByRole('button', { name: 'Refresh history' }).click()
+  await expect(source).toHaveCount(0)
+  await expect(saved).toBeVisible()
 })

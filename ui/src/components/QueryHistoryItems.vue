@@ -37,6 +37,7 @@ const entries = computed(() => {
     ),
   )
   const names = new Map<string, number>()
+  const suffixes = new Map<string, number>()
   const items = props.items.map(({ kind, resource }) => {
     const title = resourceTitle(kind, resource, context.rows.value)
     const model =
@@ -45,7 +46,12 @@ const entries = computed(() => {
         : undefined
     const source = model && resourceTitle('Model', model, context.rows.value)
     names.set(title, (names.get(title) || 0) + 1)
+    const suffix = resource.name.slice(-6)
+    const key = title + '/' + suffix
+    suffixes.set(key, (suffixes.get(key) || 0) + 1)
     return {
+      suffix,
+      key,
       kind,
       resource,
       title,
@@ -62,7 +68,11 @@ const entries = computed(() => {
           value.toLocaleLowerCase().includes(term),
         ),
     )
-    .map((item) => ({ ...item, duplicate: (names.get(item.title) || 0) > 1 }))
+    .map((item) => ({
+      ...item,
+      duplicate: (names.get(item.title) || 0) > 1,
+      suffix: (suffixes.get(item.key) || 0) > 1 ? item.resource.name : item.suffix,
+    }))
 })
 </script>
 
@@ -79,7 +89,7 @@ const entries = computed(() => {
     No matching runs or studies.
   </p>
   <RouterLink
-    v-for="{ kind, resource, title, source, duplicate, selected } in entries"
+    v-for="{ kind, resource, title, source, duplicate, selected, suffix } in entries"
     :key="resource.uid"
     :to="queryResourceLocation(kind, resource, context)"
     class="history-item"
@@ -92,7 +102,7 @@ const entries = computed(() => {
     <span class="history-title"
       >{{ title
       }}<template v-if="duplicate && !expanded && title !== resource.name">
-        · {{ resource.name.slice(-6) }}</template
+        · {{ suffix }}</template
       ></span
     >
     <small v-if="expanded && title !== resource.name" class="history-id">{{ resource.name }}</small>

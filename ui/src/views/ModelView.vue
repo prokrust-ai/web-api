@@ -27,7 +27,12 @@ const modelName = computed(() => {
   const name = route.params.resourceName || route.query.name
   return typeof name === 'string' ? name : ''
 })
-const source = ref<Resource>()
+const standaloneSource = ref<Resource>()
+const source = computed(() => {
+  if (!context) return standaloneSource.value
+  const { name, uid } = producingRun.value
+  return context.rows.value.TrainingRun?.find((run) => run.uid === uid && run.name === name)
+})
 const sourceChecked = ref(false)
 const retained = computed(() => sourceChecked.value && !source.value)
 const diagnostics = computed(() => route.query.view === 'diagnostics' && !source.value)
@@ -49,7 +54,7 @@ watch(
     const current = (controller = new AbortController())
     error.value = ''
     selected.value = undefined
-    source.value = undefined
+    standaloneSource.value = undefined
     sourceChecked.value = false
     if (!candidate) return
     try {
@@ -76,23 +81,17 @@ watch(
         return
       }
       const { name, uid: runUid } = producingRun.value
-      if (name && runUid) {
-        if (context) {
-          source.value = context.rows.value.TrainingRun?.find(
-            (run) => run.uid === runUid && run.name === name,
+      if (name && runUid && !context) {
+        try {
+          const run = await resourceApi.TrainingRun.get(
+            { namespace: r.namespace, name },
+            options(current.signal),
           )
-        } else {
-          try {
-            const run = await resourceApi.TrainingRun.get(
-              { namespace: r.namespace, name },
-              options(current.signal),
-            )
-            if (current.signal.aborted) return
-            if (run.uid === runUid && run.name === name) source.value = run
-          } catch {
-            // A retained model still owns its evaluation and saved training history.
-            if (current.signal.aborted) return
-          }
+          if (current.signal.aborted) return
+          if (run.uid === runUid && run.name === name) standaloneSource.value = run
+        } catch {
+          // A retained model still owns its evaluation and saved training history.
+          if (current.signal.aborted) return
         }
       }
       if (source.value && route.query.view === 'diagnostics') {
