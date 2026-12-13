@@ -75,14 +75,16 @@ version of that chart.
 
 Both browser and API use generated SDKs from
 [control](https://buf.build/prokrust/control). The Rust client
-uses the [connector SDK](https://github.com/prokrust-ai/connector-sdk)
+uses [prokrust-connector-proto](https://github.com/prokrust-ai/connector-proto)
 for the [connector](https://buf.build/prokrust/connector) wire
 types, canonical encoding and runtime identities.
 `Cargo.lock` and `ui/pnpm-lock.yaml` pin public downloads.
 When updating a schema, record the full Buf commit in
 [sdk.lock.json](sdk.lock.json), update the affected clients and refresh
-the package lockfiles. Run `python3 scripts/check-sdk.py` to check
-schema revisions, package origins and the connector SDK commit.
+the package lockfiles. For connector changes, pin the corresponding
+`prokrust-connector-proto` crate version and full Git commit in
+[Cargo.toml](Cargo.toml). Run `python3 scripts/check-sdk.py` to check
+schema revisions, package origins and the connector protocol pin.
 
 [OpenAPI](contracts/http/openapi.json) describes the native HTTP routes.
 Check the documented operations against the source with
