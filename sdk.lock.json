@@ -5,6 +5,6 @@
   },
   "connector": {
     "module": "buf.build/prokrust/connector",
-    "commit": "ba9a101fc8cd48f8a7738af67322992c"
+    "commit": "d6857cb540034f6eb2dca29410fa5913"
   }
 }
