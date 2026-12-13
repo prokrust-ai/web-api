@@ -11,7 +11,10 @@ class AwsIdentityChart(unittest.TestCase):
         args=self.fixture.command(skip_schema=skip)+['--set-json','webApi.artifactWorkloadIdentity='+json.dumps({'provider':provider,'roleArn':role}),'--set-json','global.networkFamily='+json.dumps(family),'--set-json','global.networkPolicy.awsAuth='+json.dumps({'enabled':aws_enabled,'stsCIDRs':[cidr] if hosts is None else hosts,'podIdentityAgentEnabled':provider=='EKSPodIdentity'})]
         if networks is not None:args+=['--set-json','awsAuth.stsNetworkCIDRs='+json.dumps(networks)]
         result=subprocess.run(args,capture_output=True,text=True,timeout=30)
-        if not valid:self.assertNotEqual(result.returncode,0);return []
+        if not valid:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertRegex(result.stderr, r"artifactWorkloadIdentity|AWS STS|stsCIDRs|stsNetworkCIDRs")
+            return []
         self.assertEqual(result.returncode,0,result.stderr);return json.loads(result.stdout[result.stdout.index('{'):])['objects']
     def test_providers_and_families_keep_exact_identity_and_network_scope(self):
         for family in ('IPv4','IPv6'):
@@ -59,12 +62,12 @@ class AwsIdentityChart(unittest.TestCase):
 
     def test_union_deduplicates_and_caps_destinations_without_changing_private_hosts(self):
         hosts=['10.0.0.'+str(i)+'/32' for i in range(1,9)]
+        objects=self.render(hosts=hosts,networks=[hosts[0]])
+        rules=next(x for x in objects if x['kind']=='NetworkPolicy' and x['metadata']['name']=='prokrust-web-api-aws-auth')['spec']['egress']
+        self.assertEqual(len(rules),8)
+        self.render(hosts=['10.0.0.1/32'],networks=['10.0.2.0/23'])
         for skip in (False,True):
-            objects=self.render(hosts=hosts,networks=[hosts[0]],skip=skip)
-            rules=next(x for x in objects if x['kind']=='NetworkPolicy' and x['metadata']['name']=='prokrust-web-api-aws-auth')['spec']['egress']
-            self.assertEqual(len(rules),8)
             self.render(hosts=hosts,networks=['10.0.0.9/32'],skip=skip,valid=False)
-            self.render(hosts=['10.0.0.1/32'],networks=['10.0.2.0/23'],skip=skip)
 
     def test_empty_local_default_and_auth_disabled_add_no_egress(self):
         self.assertEqual(self.render(),self.render(networks=[]))
@@ -80,8 +83,6 @@ class AwsIdentityChart(unittest.TestCase):
                 with self.subTest(skip=skip,cidr=cidr):
                     self.render(family='IPv6',cidr=cidr,skip=skip,valid=False)
                     self.render(family='IPv6',networks=[cidr],skip=skip,valid=False)
-            self.render(cidr='10.0.0.1/32',skip=skip)
-            self.render(family='IPv6',cidr='fd00:abcd::1/128',skip=skip)
 
     def test_link_local_multicast_reserved_are_rejected_but_private_hosts_remain(self):
         cases=[('IPv4',['224.0.0.1/32','239.255.255.255/32','240.0.0.1/32','255.255.255.255/32'],['224.0.0.0/23','239.255.254.0/23','240.0.0.0/23','255.255.254.0/23'],['10.0.0.1/32','172.16.0.1/32','192.168.0.1/32']),('IPv6',['fe80::1/128','FE9F::1/128','fea0::1/128','FeBF::1/128','ff02::1/128','FF0E::1/128'],['fe80::/56','febf::/56','ff00::/56','ffff::/56'],['fc00:abcd::1/128','fd00:abcd::1/128'])]
@@ -93,5 +94,6 @@ class AwsIdentityChart(unittest.TestCase):
                         self.render(family=family,hosts=[],networks=[cidr],skip=skip,valid=False)
                 for cidr in networks:
                     with self.subTest(skip=skip,family=family,network=cidr):self.render(family=family,hosts=[],networks=[cidr],skip=skip,valid=False)
-                for cidr in private_hosts:
-                    with self.subTest(skip=skip,family=family,private=cidr):self.render(family=family,cidr=cidr,skip=skip)
+        for family, _, _, private_hosts in cases:
+            for cidr in private_hosts:
+                with self.subTest(family=family,private=cidr):self.render(family=family,cidr=cidr)

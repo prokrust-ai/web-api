@@ -20,7 +20,8 @@ def check(root):
     pins = json.loads((root / "sdk.lock.json").read_bytes())
     ui = root / "ui"
     browser = json.loads((ui / "package.json").read_bytes())["dependencies"]
-    require((ui / ".npmrc").read_text().strip() == "@buf:registry=https://buf.build/gen/npm/v1/",
+    registries = re.findall(r"(?m)^[ \t]*@buf:registry[ \t]*=(.*)$", (ui / ".npmrc").read_text())
+    require([value.strip() for value in registries] == ["https://buf.build/gen/npm/v1/"],
             "Use the public npm registry for Buf")
     rust = tomllib.loads((root / "crates/web-api/Cargo.toml").read_text())["dependencies"]
     workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]

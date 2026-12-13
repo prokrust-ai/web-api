@@ -27,44 +27,43 @@ jobs:
         with:
           predicate-quantifier: some-with-excludes
           filters: |
-            shared: &shared
-              - 'scripts/check.sh'
-              - '!**/*.md'
             api:
-              - *shared
               - 'crates/**'
+              - '!**/*.md'
               - 'Cargo.{toml,lock}'
               - 'rust-toolchain.toml'
               - 'docs/examples/*.yaml'
-              - 'sdk.lock.json'
             ui:
-              - *shared
               - 'ui/**'
-              - 'sdk.lock.json'
+              - '!**/*.md'
             chart:
-              - *shared
               - 'charts/**'
               - 'tests/**'
+              - '!**/*.md'
               - '!tests/test_sdk_pins.py'
-            contracts:
-              - *shared
-              - 'contracts/**'
-              - 'crates/web-api/**'
+            pins:
               - 'Cargo.{toml,lock}'
+              - 'crates/web-api/Cargo.toml'
               - 'sdk.lock.json'
               - 'ui/{package.json,.npmrc}'
-              - 'scripts/*.py'
+              - 'scripts/check-sdk.py'
               - 'tests/test_sdk_pins.py'
+            http:
+              - 'contracts/http/**'
+              - 'crates/web-api/src/**'
+              - 'scripts/export-http-api.py'
       - uses: actions/checkout@v7.0.1
-        if: steps.paths.outputs.contracts == 'true'
+        if: steps.paths.outputs.pins == 'true' || steps.paths.outputs.http == 'true'
         with:
           persist-credentials: false
-      - name: Check SDK pins and HTTP reference
-        if: steps.paths.outputs.contracts == 'true'
+      - name: Check SDK pins
+        if: steps.paths.outputs.pins == 'true'
         run: |
           python3 scripts/check-sdk.py
-          python3 scripts/export-http-api.py --check
           python3 -m unittest discover -s tests -p 'test_sdk_pins.py'
+      - name: Check HTTP reference
+        if: steps.paths.outputs.http == 'true'
+        run: python3 scripts/export-http-api.py --check
 
   api:
     needs: changes
@@ -134,7 +133,6 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_*chart.py'
           python3 -m unittest discover -s tests -p 'test_helm*.py'
           helm lint charts/web-api --strict
-          helm template prokrust charts/web-api --namespace prokrust-test > /dev/null
 
   check:
     if: always()

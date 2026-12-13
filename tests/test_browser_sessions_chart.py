@@ -20,3 +20,4 @@ class BrowserSessionsChart(unittest.TestCase):
                 with self.subTest(skip=skip, origin=origin, replicas=replicas):
                     result = subprocess.run(self.fixture.command(skip_schema=skip) + ["--set", "webApi.browserOrigin=" + origin, "--set", "webApi.replicas=" + str(replicas)], capture_output=True, text=True, timeout=30)
                     self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("browserOrigin", result.stderr)
