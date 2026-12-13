@@ -32,9 +32,6 @@ const props = defineProps<{
   kind: 'TrainingRun' | 'Model'
   logsLocation?: RouteLocationRaw
 }>()
-const emit = defineEmits<{
-  'header-state': [status: string, following: boolean, attempt?: number]
-}>()
 const axisHeading = useId()
 const route = useRoute()
 const router = useRouter()
@@ -225,11 +222,6 @@ const liveState = computed(() => {
   if (stale.value) return { label: `No recent updates${elapsed}`, following: false }
   return { label: `Live${elapsed}`, following: true }
 })
-watch(
-  [liveState, attemptNumber],
-  ([state, attempt]) => emit('header-state', state.label, state.following, attempt),
-  { immediate: true },
-)
 const validationSelection = computed(() => {
   const validation = chartGroups.value.find((group) => group.group === 'validation')
   return validation?.selected?.key === selection.value?.metricKey ? selection.value : undefined
@@ -323,6 +315,31 @@ const recordedSeries = computed(
       chartGroups.value.some((group) => group.selected?.key === entry.key),
     ) ?? [],
 )
+const plottableGroups = computed(() =>
+  chartGroups.value.filter((group) =>
+    recordedSeries.value
+      .find((entry) => entry.key === group.selected?.key)
+      ?.points.some(
+        (point) =>
+          Number.isSafeInteger(Number(coordinate(point, axis.value))) &&
+          Number.isFinite(point.value),
+      ),
+  ),
+)
+const missingGroups = computed(() =>
+  chartGroups.value.filter((group) => !plottableGroups.value.includes(group)),
+)
+const noPoints = computed(() => {
+  if (error.value) return ''
+  if (queryValue('from') || queryValue('to')) return 'No recorded values in this range.'
+  if (!terminal.value) return 'Waiting for the first recorded observations.'
+  if (!succeeded.value) return 'Training ended without recorded values for the selected curves.'
+  if (summary.value?.availability === 'Partial' || summary.value?.incomplete)
+    return 'No values for the selected curves in the saved history.'
+  if (summary.value?.completedEpochs === 0 && reportedAxes.value.length <= 1)
+    return 'No learning curve recorded.'
+  return 'No recorded values for the selected metrics and axis.'
+})
 const provenance = computed(() => {
   const current = summary.value?.provenance ?? {}
   const snapshotKind = text(field(props.resource.spec, 'graphSnapshotSource.kind'))
@@ -384,7 +401,15 @@ function changeAttempt(event: Event) {
 </script>
 
 <template>
-  <div class="diagnostics stack training-diagnostics-page">
+  <div
+    class="diagnostics stack training-diagnostics-page"
+    :class="{ 'report-first': terminal && !plottableGroups.length }"
+  >
+    <div v-if="attemptNumber !== undefined || liveState.label" class="diagnostics-control">
+      <span v-if="attemptNumber !== undefined">Attempt {{ attemptNumber }}</span>
+      <span v-if="liveState.following" class="training-status-dot" aria-hidden="true" />
+      <span v-if="liveState.label">{{ liveState.label }}</span>
+    </div>
     <TrainingProgressSummary
       :summary="summary"
       :resource-phase="attemptPhase"
@@ -413,7 +438,7 @@ function changeAttempt(event: Event) {
       severity="warn"
       role="status"
     >
-      Some observations could not be saved. Charts show the committed history.
+      Some observations could not be saved. Only committed history is available.
     </Message>
     <p v-if="busy && !summary" role="status">Opening training diagnostics…</p>
     <section
@@ -424,7 +449,7 @@ function changeAttempt(event: Event) {
       <div class="diagnostics-heading">
         <h2>Learning curves</h2>
         <div v-if="historyAvailable" class="diagnostics-controls">
-          <div class="axis-control">
+          <div v-if="reportedAxes.length > 1 || plottableGroups.length" class="axis-control">
             <span :id="axisHeading">X axis</span>
             <div class="axis-options" role="radiogroup" :aria-labelledby="axisHeading">
               <label v-for="choice in axes" :key="choice.value" :title="choice.label">
@@ -498,11 +523,20 @@ function changeAttempt(event: Event) {
       <p v-else-if="busy && chartGroups.length && !series" role="status">
         Loading recorded observations…
       </p>
-      <p v-else-if="historyAvailable && !chartGroups.length" class="diagnostics-empty">
-        No metric series have been committed yet.
+      <p v-else-if="!plottableGroups.length && noPoints" role="status" class="diagnostics-empty">
+        {{ noPoints }}
       </p>
-      <div v-else class="diagnostics-grid">
-        <template v-for="group in chartGroups" :key="group.group">
+      <p
+        v-else-if="!busy && !error && missingGroups.length"
+        role="status"
+        class="diagnostics-empty"
+      >
+        No recorded values for
+        {{ missingGroups.map((group) => group.selected?.label || group.selected?.key).join(', ') }}
+        on this axis and range.
+      </p>
+      <div v-if="plottableGroups.length" class="diagnostics-grid">
+        <template v-for="group in plottableGroups" :key="group.group">
           <TrainingMetricChart
             v-if="group.selected"
             :metric="group.selected"
@@ -520,7 +554,14 @@ function changeAttempt(event: Event) {
           />
         </template>
       </div>
-      <div v-if="historyAvailable && chartGroups.length" class="chart-tools">
+      <div
+        v-if="
+          historyAvailable &&
+          chartGroups.length &&
+          (plottableGroups.length || queryValue('from') || queryValue('to'))
+        "
+        class="chart-tools"
+      >
         <details v-if="reportedAxes.length" class="range-control">
           <summary>Chart range</summary>
           <form class="diagnostics-controls" @submit.prevent="applyRange">
@@ -542,6 +583,7 @@ function changeAttempt(event: Event) {
           </form>
         </details>
         <TrainingMetricValues
+          v-if="plottableGroups.length"
           :series="recordedSeries"
           :metrics="summary?.descriptors ?? []"
           :reduced="Boolean(series?.downsampled || series?.hasMore)"
@@ -564,7 +606,7 @@ function changeAttempt(event: Event) {
       <section v-if="visibleEvents.length" aria-label="Recent events">
         <div class="context-heading">
           <h3>Recent events</h3>
-          <RouterLink v-if="logsLocation" :to="logsLocation">
+          <RouterLink v-if="logsLocation && !terminal" :to="logsLocation">
             All logs <UiIcon name="arrow" />
           </RouterLink>
         </div>
@@ -594,6 +636,18 @@ function changeAttempt(event: Event) {
   gap: 1rem;
   min-width: 0;
   color: var(--color-text);
+}
+.training-status-dot {
+  width: 0.3rem;
+  height: 0.3rem;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+.report-first .learning-curves {
+  order: 1;
+}
+.report-first .diagnostics-context {
+  order: 2;
 }
 .learning-curves {
   gap: 0.65rem;

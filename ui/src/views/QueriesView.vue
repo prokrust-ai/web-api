@@ -4,10 +4,10 @@ import Button from 'primevue/button'
 import ResourceList from '../components/ResourceList.vue'
 import UiIcon from '../components/UiIcon.vue'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
-import { queryDefinitionLocation } from '../query-resource-navigation'
+import { queryWorkspaceLocation } from '../query-resource-navigation'
 const router = useRouter()
 function open(r: Resource) {
-  void router.push(queryDefinitionLocation(r))
+  void router.push(queryWorkspaceLocation(r))
 }
 </script>
 <template>

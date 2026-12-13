@@ -34,6 +34,15 @@ const props = defineProps<{
   axis: TrainingAxis
   axisMin?: number
   axisMax?: number
+  valueMin?: number
+  valueMax?: number
+  comparison?: {
+    label: string
+    color: string
+    dash: number[]
+    points: readonly TrainingMetricPoint[]
+    gaps: readonly TrainingDiagnosticEvent[]
+  }[]
   selection?: TrainingDiagnosticEvent
   selectionLabel?: string
   online?: boolean
@@ -43,6 +52,13 @@ const props = defineProps<{
 const id = useId()
 const canvas = ref<HTMLCanvasElement>()
 const title = computed(() => props.metric.label || props.metric.key)
+// Studies show the operator's raw scores next to the curves. Use the same
+// fraction scale on these axes so the table and the plot agree.
+const displayUnit = computed(() =>
+  props.comparison && metricUnit(props.metric.unit) === '%'
+    ? 'fraction'
+    : metricUnit(props.metric.unit),
+)
 const direction = computed(() => metricDirection(props.metric.direction))
 const axisLabel = computed(() => axes.find((axis) => axis.value === props.axis)!.label)
 const observations = computed(() =>
@@ -77,20 +93,31 @@ const legend = computed(() =>
   [humanLabel(props.metric.split), humanLabel(props.metric.reduction)].filter(Boolean).join(' · '),
 )
 const accessibleSummary = computed(() => {
+  if (props.comparison)
+    return (
+      title.value +
+      ' by ' +
+      axisLabel.value.toLowerCase() +
+      '. ' +
+      props.comparison.map((series) => series.label).join(', ')
+    )
   const latestValue = formatMetric(latest.value?.value, props.metric.unit)
   return `${title.value} by ${axisLabel.value.toLowerCase()}. Latest recorded value ${latestValue}. ${selectionLabel.value}`.trim()
 })
 
 type PlotPoint = { x: number; y: number | null; point?: TrainingMetricPoint }
-const chartPoints = computed<PlotPoint[]>(() => {
+function plot(
+  source: readonly TrainingMetricPoint[],
+  events: readonly TrainingDiagnosticEvent[],
+): PlotPoint[] {
   const points: PlotPoint[] = []
-  const gaps = props.gaps
+  const gaps = events
     .filter((gap) => !gap.metricKey || gap.metricKey === props.metric.key)
     .slice()
     .sort((a, b) => (a.sequence < b.sequence ? -1 : 1))
   let gapIndex = 0
   let afterGap = false
-  for (const point of props.points) {
+  for (const point of source) {
     const x = Number(coordinate(point, props.axis))
     if (!Number.isSafeInteger(x)) {
       afterGap = true
@@ -105,9 +132,17 @@ const chartPoints = computed<PlotPoint[]>(() => {
     points.push({ x, y: Number.isFinite(point.value) ? point.value! : null, point })
   }
   return points
-})
+}
+const chartLines = computed(
+  () =>
+    props.comparison?.map((line) => ({
+      ...line,
+      data: plot(line.points, line.gaps),
+    })) ?? [{ label: title.value, color: '', dash: [], data: plot(props.points, props.gaps) }],
+)
 
 function axisValue(value: number) {
+  if (props.axis === 'elapsed' && Math.round(value) % 1000) return Math.round(value) / 1000 + 's'
   return props.axis === 'elapsed'
     ? formatDuration(BigInt(Math.max(0, Math.round(value))))
     : value.toLocaleString()
@@ -206,6 +241,8 @@ function chartOptions(): ChartOptions<'line'> {
         title: { display: true, text: axisLabel.value, color: muted, font: { size: 10 } },
       },
       y: {
+        min: props.valueMin,
+        max: props.valueMax,
         border: { display: false },
         grid: { color: grid, drawTicks: false },
         ticks: {
@@ -214,7 +251,7 @@ function chartOptions(): ChartOptions<'line'> {
           padding: 8,
           font: { size: 10 },
           callback: (value) =>
-            formatMetric(Number(value), metricUnit(props.metric.unit) === '%' ? 'fraction' : ''),
+            formatMetric(Number(value), displayUnit.value === '%' ? 'fraction' : ''),
         },
         title: { display: false },
       },
@@ -228,9 +265,10 @@ function chartOptions(): ChartOptions<'line'> {
         borderWidth: 1,
         callbacks: {
           title: (items) => `${axisLabel.value} · ${axisValue(items[0]?.parsed.x ?? 0)}`,
-          label: ({ raw }) => {
+          label: ({ raw, dataset }) => {
             const { point } = raw as PlotPoint
             return [
+              ...(props.comparison ? [dataset.label ?? ''] : []),
               formatMetric(point?.value, props.metric.unit, true),
               ...(point?.count === undefined
                 ? []
@@ -254,14 +292,15 @@ function render() {
     return
   }
   const { line } = palette()
-  const points = chartPoints.value
   const data = {
-    datasets: [
-      {
-        label: title.value,
+    datasets: chartLines.value.map(({ label, color, dash, data: points }) => {
+      const stroke = color ? getComputedStyle(canvas.value!).getPropertyValue(color).trim() : line
+      return {
+        label,
         data: points,
-        borderColor: line,
-        backgroundColor: line,
+        borderColor: stroke,
+        backgroundColor: stroke,
+        borderDash: dash,
         borderWidth: 2,
         clip: 6,
         pointRadius: points.map((point, index) =>
@@ -273,8 +312,8 @@ function render() {
         ),
         pointHoverRadius: 5,
         tension: 0,
-      },
-    ],
+      }
+    }),
   }
   const options = chartOptions()
   if (!chart)
@@ -294,7 +333,9 @@ onMounted(() => {
 })
 watch(
   [
-    chartPoints,
+    chartLines,
+    () => props.valueMin,
+    () => props.valueMax,
     canvas,
     axisLabel,
     () => props.metric,
@@ -321,16 +362,16 @@ onScopeDispose(() => {
     <div class="chart-heading">
       <div>
         <h3 :id="id">{{ title }}</h3>
-        <p v-if="metricUnit(metric.unit) || direction" class="chart-description">
-          {{ [metricUnit(metric.unit), direction.toLowerCase()].filter(Boolean).join(' · ') }}
+        <p v-if="displayUnit || direction" class="chart-description">
+          {{ [displayUnit, direction.toLowerCase()].filter(Boolean).join(' · ') }}
         </p>
       </div>
-      <div v-if="latest" class="chart-latest">
+      <div v-if="latest && !comparison" class="chart-latest">
         <strong>{{ formatMetric(latest.value, metric.unit) }}</strong>
         <span>Latest</span>
       </div>
     </div>
-    <details v-if="Object.keys(metric.parameters).length" class="chart-definition">
+    <details v-if="!comparison && Object.keys(metric.parameters).length" class="chart-definition">
       <summary>Metric definition</summary>
       <dl>
         <template v-for="(value, key) in metric.parameters" :key="key">
@@ -343,7 +384,7 @@ onScopeDispose(() => {
       <canvas ref="canvas" role="img" :aria-label="accessibleSummary" />
     </div>
     <p v-else class="empty-chart">No recorded values in this range.</p>
-    <div v-if="legend || selectionLabel || online" class="chart-footer">
+    <div v-if="!comparison && (legend || selectionLabel || online)" class="chart-footer">
       <span v-if="legend" class="chart-legend"> <span aria-hidden="true" />{{ legend }} </span>
       <span v-if="selectionLabel">
         {{ selectionLabel }}<template v-if="selectionValue"> · {{ selectionValue }}</template>

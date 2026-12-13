@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { useQueryContext } from '../query-context'
+import { predictionModelRef } from '../query-history'
 import { queryParent } from '../query-lineage'
-import { queryDefinitionLocation, queryResourceLocation } from '../query-resource-navigation'
+import { resourceTitle } from '../resource-title'
+import ResourceTitleEdit from './ResourceTitleEdit.vue'
+import { isActiveTraining } from '../training-logs'
+import {
+  queryDefinitionLocation,
+  queryResourceLocation,
+  withComparison,
+} from '../query-resource-navigation'
 const queryContext = useQueryContext()
 import FieldTree from './FieldTree.vue'
 import SnapshotProfile from './SnapshotProfile.vue'
@@ -26,18 +34,8 @@ import Message from 'primevue/message'
 import ArtifactView from './ArtifactView.vue'
 import ReportView from './ReportView.vue'
 import ConversionReportView from './ConversionReportView.vue'
-import { catalog, resourceApi, options, errorText, session, type Kind } from '../api'
-import {
-  identity,
-  phase,
-  ready,
-  licenseAdmission,
-  field,
-  array,
-  object,
-  text,
-  json,
-} from '../resources'
+import { catalog, resourceApi, options, errorText, type Kind } from '../api'
+import { identity, phase, ready, licenseAdmission, field, object, text, json } from '../resources'
 import {
   WatchEventType,
   type Resource,
@@ -49,34 +47,46 @@ const PerformanceCaptureView = defineAsyncComponent(
 const TrainingDiagnosticsView = defineAsyncComponent(
   () => import('./diagnostics/TrainingDiagnosticsView.vue'),
 )
+const StudyComparison = defineAsyncComponent(() => import('./StudyComparison.vue'))
+const TrainingRunLogs = defineAsyncComponent(() => import('./TrainingRunLogs.vue'))
 const props = defineProps<{
   resource: Resource
   kind: Kind
   inInspector?: boolean
   compactInspector?: boolean
   trainingNavigation?: boolean
+  retainedModel?: boolean
 }>()
 const emit = defineEmits<{ updated: [resource: Resource]; close: [] }>()
 const router = useRouter()
 const route = useRoute()
+const showRunLogs = computed(
+  () =>
+    props.kind === 'TrainingRun' &&
+    api.value.targets &&
+    isActiveTraining(live.value) &&
+    !deletionRequested.value,
+)
+const trainingTabs = computed(() => {
+  const details = { value: 'configuration', label: 'Details' }
+  if (props.kind === 'TrainingStudy') return [{ value: 'compare', label: 'Compare' }, details]
+  if (props.kind === 'Model')
+    return [
+      { value: 'evaluation', label: 'Evaluation' },
+      details,
+      ...(props.retainedModel ? [{ value: 'diagnostics', label: 'Training history' }] : []),
+    ]
+  return [
+    { value: 'diagnostics', label: 'Charts' },
+    details,
+    ...(showRunLogs.value ? [{ value: 'logs', label: 'Live logs' }] : []),
+  ]
+})
 const trainingView = computed(() => {
   if (!props.trainingNavigation) return 'configuration'
-  if (route.query.view === 'diagnostics') return 'diagnostics'
-  if (props.kind === 'Model' || route.query.view === 'configuration') return 'configuration'
-  return route.query.view === 'logs' ? 'logs' : 'diagnostics'
+  const tabs = trainingTabs.value
+  return (tabs.find((tab) => tab.value === route.query.view) || tabs[0]!).value
 })
-const trainingTabs = computed(() =>
-  props.kind === 'Model'
-    ? [
-        { value: 'configuration', label: 'Model details' },
-        { value: 'diagnostics', label: 'Training diagnostics' },
-      ]
-    : [
-        { value: 'diagnostics', label: 'Diagnostics' },
-        { value: 'configuration', label: 'Configuration' },
-        { value: 'logs', label: 'Logs' },
-      ],
-)
 function trainingTab(value: string) {
   return { path: route.path, query: { ...route.query, uid: props.resource.uid, view: value } }
 }
@@ -86,6 +96,15 @@ const live = ref<Resource>(props.resource),
   refreshing = ref(false),
   deleted = ref(false),
   deletionRequested = ref(false)
+const title = computed(() => resourceTitle(props.kind, live.value, queryContext?.rows.value))
+const health = computed(() => healthSummary(live.value))
+const trainingKind = computed(() =>
+  props.kind === 'TrainingStudy'
+    ? 'Training study'
+    : props.kind === 'TrainingRun'
+      ? 'Training run'
+      : 'Model',
+)
 const parentQuery = computed(() => queryParent(props.kind, live.value))
 const cancelVisible = ref(false),
   cancelling = ref(false),
@@ -96,14 +115,6 @@ const cancelVisible = ref(false),
   logging = ref(false)
 const showLog = ref(false),
   logTrimmed = ref(false)
-const diagnosticsStatus = ref(''),
-  diagnosticsLive = ref(false),
-  diagnosticsAttempt = ref<number>()
-function updateDiagnosticsHeader(status: string, following: boolean, attempt?: number) {
-  diagnosticsStatus.value = status
-  diagnosticsLive.value = following
-  diagnosticsAttempt.value = attempt
-}
 const detailPhase = computed(() =>
   deleted.value ? 'Deleted' : deletionRequested.value ? 'Deletion requested' : phase(live.value),
 )
@@ -254,6 +265,7 @@ function accept(r: Resource) {
   if (r.uid !== props.resource.uid || r.namespace !== props.resource.namespace)
     throw new Error('Resource was replaced. Select its new identity from the list.')
   live.value = r
+  queryContext?.updateResource(props.kind, r)
   emit('updated', r)
 }
 async function refresh() {
@@ -327,7 +339,7 @@ async function cancel() {
   }
 }
 async function discoverLogs() {
-  if (!api.value.targets) return
+  if (!api.value.targets || props.kind === 'TrainingRun') return
   showLog.value = true
   logError.value = ''
   const signal = controller.signal
@@ -374,23 +386,35 @@ async function readLogs() {
     if (current === logController) logging.value = false
   }
 }
-function openModel(name: string, uid: string) {
-  session.model = name
-  void router.push(queryResourceLocation('Model', { name, uid }, queryContext))
-}
-function openTrial(trial: unknown) {
-  void router.push(
-    queryResourceLocation(
-      'TrainingRun',
-      {
-        name: text(field(trial, 'trainingRun.name')),
-        uid: text(field(trial, 'trainingRun.uid')),
-      },
-      queryContext,
-    ),
-  )
-}
 
+const relatedModel = computed(() => {
+  const run = live.value
+  const prediction = props.kind === 'PredictionRun' || props.kind === 'InferenceEndpoint'
+  if (props.kind !== 'TrainingRun' && !prediction) return
+  const ref = prediction
+    ? predictionModelRef(run)
+    : {
+        name: text(field(run.status, 'outputs.model.name')),
+        uid: text(field(run.status, 'outputs.model.uid')),
+      }
+  if (!ref) return
+  const { name, uid } = ref
+  if (!name || !uid) return
+  const model = queryContext?.rows.value.Model?.find(
+    (item) => item.name === name && item.uid === uid,
+  )
+  // An explicit scoring query can differ from the model's training query.
+  const target = queryResourceLocation(
+    'Model',
+    { name, uid },
+    model || !prediction ? queryContext : undefined,
+  )
+  return {
+    name,
+    title: model ? resourceTitle('Model', model, queryContext?.rows.value) : name,
+    link: prediction ? target : withComparison(target, route),
+  }
+})
 watch(
   () => props.resource,
   (resource) => {
@@ -416,18 +440,6 @@ watch(
   },
   { immediate: true },
 )
-watch(
-  [trainingView, () => props.resource.uid],
-  ([view], previous) => {
-    updateDiagnosticsHeader('', false)
-    if (view === 'logs') void discoverLogs()
-    else if (previous?.[0] === 'logs') {
-      stopLogs()
-      showLog.value = false
-    }
-  },
-  { immediate: true },
-)
 onScopeDispose(() => {
   controller.abort()
   logController.abort()
@@ -439,41 +451,52 @@ function stopLogs() {
 </script>
 <template>
   <div class="stack" :class="{ 'training-resource-detail': trainingNavigation }">
-    <section
-      class="panel resource-detail-panel"
-      :class="{
-        'training-detail-header': trainingNavigation,
-        'training-detail-unboxed': trainingNavigation && trainingView !== 'configuration',
-      }"
-    >
+    <section class="resource-detail-panel" :class="{ panel: !trainingNavigation }">
       <div v-if="trainingNavigation" class="training-heading">
         <div class="training-heading-content">
           <div class="training-name">
-            <h2 v-if="!inInspector">{{ live.name }}</h2>
+            <h2 v-if="!inInspector" :title="live.name">{{ title }}</h2>
+            <ResourceTitleEdit
+              v-if="!inInspector"
+              :kind="kind"
+              :resource="live"
+              :disabled="deleted || deletionRequested"
+              @updated="accept"
+            />
             <StatusGlyph :value="detailPhase" :severity="trainingPhaseSeverity" />
           </div>
           <p class="training-heading-meta">
-            {{ kind === 'TrainingRun' ? 'Training run' : kind
-            }}<template v-if="diagnosticsAttempt !== undefined">
-              · Attempt {{ diagnosticsAttempt }}</template
-            >
+            {{ trainingKind }}
           </p>
         </div>
         <div class="training-heading-actions">
-          <span v-if="diagnosticsStatus" class="training-live-status">
-            <span v-if="diagnosticsLive" class="training-status-dot" aria-hidden="true" />
-            {{ diagnosticsStatus }}
-          </span>
+          <RouterLink
+            v-if="relatedModel && !deleted"
+            class="related-model"
+            :title="relatedModel.name"
+            :to="relatedModel.link"
+            >Model · {{ relatedModel.title }} <UiIcon name="arrow"
+          /></RouterLink>
           <Button
             v-if="canCancel"
-            label="Cancel run"
+            :label="kind === 'TrainingStudy' ? 'Cancel study' : 'Cancel run'"
             severity="danger"
             text
             size="small"
             @click="cancelVisible = true"
           />
           <details class="training-actions-menu">
-            <summary aria-label="More run actions"><UiIcon name="more" /></summary>
+            <summary
+              :aria-label="
+                kind === 'TrainingStudy'
+                  ? 'More study actions'
+                  : kind === 'Model'
+                    ? 'More model actions'
+                    : 'More run actions'
+              "
+            >
+              <UiIcon name="more" />
+            </summary>
             <div class="training-actions-popover">
               <RefreshButton label="Refresh details" text :loading="refreshing" @click="refresh" />
               <DeleteResource
@@ -496,7 +519,15 @@ function stopLogs() {
       <div v-else class="detail-heading">
         <div class="detail-name">
           <span class="eyebrow">{{ kind }}</span>
-          <h2 v-if="!inInspector">{{ live.name }}</h2>
+          <template v-if="!inInspector && !(queryContext && kind === 'PredictionQuery')">
+            <h2 :title="live.name">{{ title }}</h2>
+            <ResourceTitleEdit
+              :kind="kind"
+              :resource="live"
+              :disabled="deleted || deletionRequested"
+              @updated="accept"
+            />
+          </template>
           <StatusGlyph
             :value="detailPhase"
             :severity="licenseAdmission(live) ? 'warn' : trainingPhaseSeverity"
@@ -549,9 +580,6 @@ function stopLogs() {
           {{ parentQuery.name }}
         </RouterLink>
       </p>
-      <p v-if="watchMessage && trainingView === 'configuration'" class="muted" role="status">
-        {{ watchMessage }}
-      </p>
       <Message v-if="!deleted && licenseAdmission(live)" severity="warn" role="status">
         <strong>{{ licenseAdmission(live)!.label }}.</strong>
         {{ licenseAdmission(live)!.message }}
@@ -563,12 +591,22 @@ function stopLogs() {
       >
         Open training diagnostics →
       </RouterLink>
+      <RouterLink
+        v-if="inInspector && !deleted && kind === 'TrainingStudy'"
+        :to="queryResourceLocation('TrainingStudy', live, queryContext)"
+      >
+        Open study comparison →
+      </RouterLink>
+      <p v-if="!trainingNavigation && relatedModel && !deleted" class="muted">
+        Model
+        <RouterLink :to="relatedModel.link" :title="relatedModel.name">{{
+          relatedModel.title
+        }}</RouterLink>
+      </p>
       <nav
         v-if="trainingNavigation && !deleted"
         class="query-tabs training-detail-tabs"
-        :aria-label="
-          kind === 'Model' ? 'Model detail navigation' : 'Training run detail navigation'
-        "
+        :aria-label="trainingKind + ' detail navigation'"
       >
         <RouterLink
           v-for="tab in trainingTabs"
@@ -580,8 +618,35 @@ function stopLogs() {
           >{{ tab.label }}</RouterLink
         >
       </nav>
-      <template v-if="!deleted && trainingView === 'configuration'"
-        ><ResourceHealth :resource="live" />
+      <Message
+        v-if="
+          trainingNavigation &&
+          !deleted &&
+          trainingView !== 'configuration' &&
+          (health.failure || trainingPhaseSeverity === 'danger')
+        "
+        severity="error"
+      >
+        <strong>{{ health.primary?.reason || detailPhase }}</strong> {{ health.primary?.message }}
+        {{ health.failure?.suggestedAction }}
+        <RouterLink :to="trainingTab('configuration')">View details</RouterLink>
+      </Message>
+      <Message v-else-if="!deleted && trainingView === 'evaluation' && !ready(live)" severity="info"
+        >Evaluation will appear when the model is ready.</Message
+      >
+      <p
+        v-if="watchMessage && (deleted || trainingView === 'configuration')"
+        class="muted resource-watch"
+        role="status"
+      >
+        {{ watchMessage }}
+      </p>
+      <div
+        v-if="!deleted && trainingView === 'configuration'"
+        class="resource-detail-panel"
+        :class="{ panel: trainingNavigation }"
+      >
+        <ResourceHealth :resource="live" />
         <div v-if="tableDigestFailure" class="actions">
           <Button
             label="Inspect referenced Table"
@@ -606,7 +671,8 @@ function stopLogs() {
           "
           label="Review another build…"
           outlined
-          @click="retryVisible = true" />
+          @click="retryVisible = true"
+        />
         <Dialog
           v-model:visible="retryVisible"
           modal
@@ -678,7 +744,8 @@ function stopLogs() {
           v-if="kind === 'TableSnapshot' && ready(live)"
           :namespace="live.namespace"
           :name="live.name"
-          :uid="live.uid" />
+          :uid="live.uid"
+        />
         <section
           v-if="field(live.spec, 'data.coverage')"
           class="detail-section"
@@ -696,6 +763,8 @@ function stopLogs() {
           <FieldTree :value="live.status.artifact || live.status.artifacts" />
         </section>
         <dl class="facts resource-identity">
+          <dt>Resource name</dt>
+          <dd class="code">{{ live.name }}</dd>
           <dt>Namespace</dt>
           <dd>{{ live.namespace }}</dd>
           <dt>Identity</dt>
@@ -732,81 +801,9 @@ function stopLogs() {
           {{ field(live.status, 'progress.waitingForCapacityPods') }} conversion Pods cannot yet be
           scheduled.
         </Message>
-        <div v-if="kind === 'TrainingStudy'">
-          <h3>Validation trials</h3>
-          <p class="muted">
-            Objective: {{ live.spec?.objective }}. Test data is not evaluated by this study.
-          </p>
-          <div class="table-scroll">
-            <table class="preview-table">
-              <thead>
-                <tr>
-                  <th>Candidate</th>
-                  <th>Seed</th>
-                  <th>Phase</th>
-                  <th>Validation score</th>
-                  <th>Training run</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(trial, i) in array(live.status?.trials)" :key="i">
-                  <td>{{ field(trial, 'candidateIndex') }}</td>
-                  <td>{{ field(trial, 'seed') }}</td>
-                  <td>
-                    {{ field(trial, 'phase') }}
-                    <small v-if="field(trial, 'failureCode')" class="muted">
-                      · {{ field(trial, 'failureCode') }}
-                    </small>
-                  </td>
-                  <td>{{ field(trial, 'validationScore') ?? 'Pending' }}</td>
-                  <td>
-                    <button class="resource-name" @click="openTrial(trial)">
-                      {{ field(trial, 'trainingRun.name') }}
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p v-if="!array(live.status?.trials).length" class="muted">
-            Trials appear after the study is admitted.
-          </p>
-          <div
-            v-if="live.status?.winner && field(live.status, 'outputs.model.name')"
-            class="next-step"
-          >
-            <span
-              >Selected candidate {{ field(live.status, 'winner.candidateIndex') }} · mean
-              validation {{ field(live.status, 'winner.meanValidationScore') }}</span
-            ><Button
-              label="Inspect selected model →"
-              @click="
-                openModel(
-                  text(field(live.status, 'outputs.model.name')),
-                  text(field(live.status, 'outputs.model.uid')),
-                )
-              "
-            />
-          </div>
-        </div>
-        <div
-          v-if="kind === 'TrainingRun' && field(live.status, 'outputs.model.name')"
-          class="next-step"
-        >
-          <span>Published model: {{ field(live.status, 'outputs.model.name') }}</span
-          ><Button
-            label="Inspect model →"
-            @click="
-              openModel(
-                text(field(live.status, 'outputs.model.name')),
-                text(field(live.status, 'outputs.model.uid')),
-              )
-            "
-          />
-        </div>
         <div class="actions">
           <Button
-            v-if="api.targets && !trainingNavigation && !compactInspector"
+            v-if="api.targets && kind !== 'TrainingRun' && !trainingNavigation && !compactInspector"
             label="View run logs"
             severity="secondary"
             @click="discoverLogs"
@@ -823,9 +820,12 @@ function stopLogs() {
           <h4>Configuration</h4>
           <FieldTree :value="live.spec" label="Resource configuration fields" />
           <h4>Status</h4>
-          <FieldTree :value="visibleStatus" label="Resource status fields" /></details
-      ></template>
+          <FieldTree :value="visibleStatus" label="Resource status fields" />
+        </details>
+      </div>
     </section>
+    <StudyComparison v-if="!deleted && trainingView === 'compare'" :study="live" />
+    <TrainingRunLogs v-if="!deleted && trainingView === 'logs'" :resource="live" />
     <TrainingDiagnosticsView
       v-if="
         !deleted && trainingView === 'diagnostics' && (kind === 'TrainingRun' || kind === 'Model')
@@ -833,12 +833,12 @@ function stopLogs() {
       :key="live.uid"
       :resource="live"
       :kind="kind"
-      :logs-location="kind === 'TrainingRun' && api.targets ? trainingTab('logs') : undefined"
-      @header-state="updateDiagnosticsHeader"
+      :logs-location="showRunLogs ? trainingTab('logs') : undefined"
     />
     <PerformanceCaptureView
       v-if="
         !deleted &&
+        trainingView === 'configuration' &&
         [
           'SnapshotBuild',
           'TrainingRun',
@@ -881,7 +881,7 @@ function stopLogs() {
       v-if="
         !deleted &&
         ready(live) &&
-        trainingView === 'configuration' &&
+        (trainingView === 'evaluation' || (!trainingNavigation && !inInspector)) &&
         (kind === 'Model' || kind === 'TrainingRun')
       "
       :key="live.uid"
@@ -976,11 +976,9 @@ function stopLogs() {
 .training-resource-detail {
   gap: 1rem;
 }
-.training-detail-header.training-detail-unboxed {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+.training-resource-detail .resource-watch {
+  margin: 0;
+  font-size: 0.8rem;
 }
 .training-heading,
 .training-name,
@@ -1002,28 +1000,15 @@ function stopLogs() {
   font-size: 1.25rem;
   overflow-wrap: anywhere;
 }
-.training-heading-meta,
-.training-live-status {
-  color: var(--color-muted);
-  font-size: 0.7rem;
+.related-model {
+  overflow-wrap: anywhere;
+  font-size: 0.88rem;
+  font-weight: 550;
 }
 .training-heading-meta {
+  color: var(--color-muted);
+  font-size: 0.7rem;
   margin: 0.25rem 0 0;
-}
-.training-live-status {
-  display: inline-flex;
-  gap: 0.35rem;
-  align-items: center;
-}
-.training-status-dot {
-  display: inline-block;
-  width: 0.3rem;
-  height: 0.3rem;
-  border-radius: 50%;
-  background: currentColor;
-}
-.training-live-status .training-status-dot {
-  color: var(--color-primary);
 }
 .training-actions-menu {
   position: relative;
@@ -1074,7 +1059,7 @@ function stopLogs() {
   padding-inline: 0;
   color: var(--color-muted);
   font-size: 0.8rem;
-  font-weight: 500;
+  font-weight: 600;
 }
 .training-detail-tabs a.router-link-active:not(.training-tab-active) {
   color: var(--color-muted);
@@ -1083,6 +1068,5 @@ function stopLogs() {
 .training-detail-tabs a.training-tab-active {
   color: var(--color-primary);
   border-bottom-color: currentColor;
-  font-weight: 650;
 }
 </style>

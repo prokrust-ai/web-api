@@ -50,6 +50,7 @@ watch(
   () => context?.query.value,
   (r) => {
     if (r && !selected.value) edit(r)
+    else if (r && r.uid === selected.value?.uid) selected.value = r
   },
   { immediate: true },
 )
