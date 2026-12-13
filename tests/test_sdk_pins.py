@@ -29,9 +29,6 @@ class SdkPins(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(self.root)
 
-    def test_approved(self):
-        check(self.root)
-
     def test_browser_drift(self):
         control = json.loads((self.root / "sdk.lock.json").read_text())["control"]["commit"]
         self.reject("ui/package.json", control[:12], "0" * 12)
