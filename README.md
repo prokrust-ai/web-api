@@ -51,6 +51,16 @@ The Dockerfile also provides `debug-symbols`, `build-metrics` and
 is embedded in Prokrust System. A development image carries no official
 release signature.
 
+## Releases
+
+To cut a release candidate, merge `main` into `pre-release` through a pull
+request using a merge commit. For a stable release, merge `main` into
+`release` the same way. [Promotion](.github/workflows/promote.yml) tags
+the tested `main` commit. [Publication](.github/workflows/publish.yml) uses
+one tag for the GitHub Release, the combined API and UI image and the signed
+[Web API chart](charts/web-api/README.md). System selects its own pinned
+version of that chart.
+
 ## Source and contracts
 
 | Directory | Responsibility |
