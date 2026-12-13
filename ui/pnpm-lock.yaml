@@ -167,8 +167,8 @@ importers:
   .:
     dependencies:
       '@buf/prokrust_control.bufbuild_es':
-        specifier: 2.16.0-00000000000000-694c61d2b55f.1
-        version: 2.16.0-00000000000000-694c61d2b55f.1(@bufbuild/protobuf@2.17.0)
+        specifier: 2.16.0-00000000000000-92e6761fccc1.1
+        version: 2.16.0-00000000000000-92e6761fccc1.1(@bufbuild/protobuf@2.17.0)
       '@bufbuild/protobuf':
         specifier: 2.17.0
         version: 2.17.0
@@ -261,8 +261,8 @@ packages:
     resolution: {integrity: sha512-mhkINmhKZEvtLntIA9t/ZT1x+1ESsywcPqoJz8gYfJLyn7R4MPiJrXTWb0u6dC0l3ztVmZTUirvs6GpIRq1StQ==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
-  '@buf/prokrust_control.bufbuild_es@2.16.0-00000000000000-694c61d2b55f.1':
-    resolution: {integrity: sha512-N0mT5LeclEkoHcY6ibqYRy00V0/f2HePJMJxQX9awF0YzGEfxcVePJREHh0MogPxzQ/pRKWz7Vgez6EWXiq5Bg==}
+  '@buf/prokrust_control.bufbuild_es@2.16.0-00000000000000-92e6761fccc1.1':
+    resolution: {integrity: sha512-rUjG08d1tc4Ca1cQ4KlPeLvn98Dir5+KKqVXkND80dSgLExsoXAguasDR45PYLQETRRmIRY/V0IvqheU0ZGnrA==}
     peerDependencies:
       '@bufbuild/protobuf': ^2.16.0
 
@@ -1106,7 +1106,7 @@ snapshots:
       '@babel/helper-string-parser': 8.1.5
       '@babel/helper-validator-identifier': 8.1.5
 
-  '@buf/prokrust_control.bufbuild_es@2.16.0-00000000000000-694c61d2b55f.1(@bufbuild/protobuf@2.17.0)':
+  '@buf/prokrust_control.bufbuild_es@2.16.0-00000000000000-92e6761fccc1.1(@bufbuild/protobuf@2.17.0)':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
 

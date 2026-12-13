@@ -3669,9 +3669,9 @@ dependencies = [
 
 [[package]]
 name = "prokrust_control_anthropics_buffa"
-version = "0.9.1-00000000000000-694c61d2b55f.1"
+version = "0.9.1-00000000000000-92e6761fccc1.1"
 source = "sparse+https://buf.build/gen/cargo/public/"
-checksum = "b89693ab6015f9eee042ec345e6d79ab081c0c6c0a628ab3409486619c46372e"
+checksum = "9ab002d417ff7a309567c6c606a66cbc609595b93abb0c53ee853fb77d91c080"
 dependencies = [
  "buffa",
  "buffa-descriptor",
@@ -3681,9 +3681,9 @@ dependencies = [
 
 [[package]]
 name = "prokrust_control_connectrpc_rust"
-version = "0.9.0-00000000000000-694c61d2b55f.3"
+version = "0.9.0-00000000000000-92e6761fccc1.3"
 source = "sparse+https://buf.build/gen/cargo/public/"
-checksum = "c201e35ddb01101c012edf9c6fa106ccfb250a0253d12402ffc7d5d451331a7d"
+checksum = "876cb2c3c6183e2376360ea4c78124402beb519730b553ad8c5d8425ba935175"
 dependencies = [
  "buffa",
  "buffa-types",

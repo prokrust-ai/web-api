@@ -21,6 +21,7 @@ mod snapshot_build;
 mod snapshot_history;
 mod snapshot_preparation;
 mod study_deletion;
+mod title;
 mod ui;
 mod workspace_placement;
 

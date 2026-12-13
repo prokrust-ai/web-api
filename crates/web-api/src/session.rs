@@ -433,7 +433,7 @@ mod tests {
             async move {
                 assert_eq!(headers[header::AUTHORIZATION], "Bearer test-caller");
                 Json(serde_json::json!({"apiVersion":"v1","kind":"Namespace","metadata":{
-                    "name":"tenant","annotations":{"prokrust.ai/workspace-title":*title.lock().unwrap()}
+                    "name":"tenant","annotations":{"prokrust.ai/title":*title.lock().unwrap()}
                 }}))
             }
         }));
