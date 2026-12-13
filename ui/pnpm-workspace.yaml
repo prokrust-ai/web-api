@@ -2,4 +2,4 @@ allowBuilds:
   esbuild: true
   vue-demi: false
 minimumReleaseAgeExclude:
-  - '@buf/prokrust_control.bufbuild_es@2.16.0-20261212222059-2ad9122f14d6.1'
+  - '@buf/prokrust_control.bufbuild_es@2.16.0-20261212230341-725343d12f1a.1'
