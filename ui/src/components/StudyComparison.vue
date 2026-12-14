@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { useQueryContext } from '../query-context'
 import { studyTrialLocation, studyModelLocation } from '../query-resource-navigation'
-import { field, text } from '../resources'
+import { text } from '../resources'
 import { chartBounds, studySelection, type StudyTrial } from '../study-comparison'
 import { useStudyComparison } from '../use-study-comparison'
 import { formatMetric, metricGroup } from '../training-diagnostics'
+import { studyParameters, type ParameterPoint } from '../study-parameters'
+import StudyParameterPlots from './StudyParameterPlots.vue'
 import TrainingMetricChart from './diagnostics/TrainingMetricChart.vue'
 import RefreshButton from './RefreshButton.vue'
 import UiIcon from './UiIcon.vue'
@@ -19,13 +21,14 @@ const context = useQueryContext()
 const study = computed(() => props.study)
 const selection = computed(() => studySelection(study.value))
 const trials = computed(() => selection.value.trials)
-const { metrics, metric, axis, axes, rows, refresh, busy } = useStudyComparison(study, trials)
+const { metrics, metric, axis, axes, rows, refresh, busy, validationMetrics, iterative, rankingK } =
+  useStudyComparison(study, trials)
 const objectiveLabel = computed(() => {
   const label =
     selection.value.objective?.label ?? text(props.study.spec?.objective).replace(/^Validation/, '')
   if (!label.endsWith('@K')) return label
   const key = label === 'NDCG@K' ? 'validation/ndcg_at_k' : 'validation/recall_at_k'
-  const k = metrics.value.find((item) => item.key === key)?.parameters.k
+  const k = rankingK(key) ?? metrics.value.find((item) => item.key === key)?.parameters.k
   return k ? label.replace('@K', '@' + k) : label
 })
 function choose(key: string, event: Event) {
@@ -52,6 +55,7 @@ const lines = computed(() =>
     }
   }),
 )
+const hasRanking = computed(() => lines.value.some((line) => line.ranking))
 const plotted = computed(() => lines.value.filter((item) => item.plotted))
 const bounds = computed(() => chartBounds(plotted.value, axis.value || 'epoch'))
 const groups = computed(() =>
@@ -62,42 +66,412 @@ const groups = computed(() =>
       : [],
 )
 
-// Report parameters from the pinned run rather than deriving a grid position
-// from the generated name. Outside a query workspace these rows may be absent.
-function settings(trial: StudyTrial) {
-  const run = context?.rows.value.TrainingRun?.find(
-    (r) => r.uid === trial.run?.uid && r.name === trial.run?.name,
-  )
-  if (!run) return ''
-  return [
-    ['learningRates', 'learningRate', 'Learning rate'],
-    ['hiddenDimensions', 'hiddenDimension', 'Width'],
-    ['dropouts', 'dropout', 'Dropout'],
-    ['batchSizes', 'batchSize', 'Batch'],
-    ['maxEpochs', 'maxEpochs', 'Epochs'],
-    ['validationMetrics', 'validationMetric', 'Checkpoint'],
-  ]
-    .flatMap(([key, path, label]) => {
-      const value = field(run.spec, 'model.' + path)
-      return field(props.study.spec, 'grid.' + key) && value !== undefined
-        ? [label + ' ' + text(value)]
-        : []
-    })
-    .join(' · ')
+const parameters = computed(() =>
+  studyParameters(selection.value, context?.rows.value.TrainingRun ?? []),
+)
+// Protobuf map iteration order can change on every refresh.
+const fields = computed(() =>
+  [...parameters.value.fields].sort((a, b) => a.label.localeCompare(b.label)),
+)
+const multiple = computed(() => selection.value.seeds.length > 1)
+const scoreKey = ref('')
+const alternate = computed(() => validationMetrics.value.find((m) => m.key === scoreKey.value))
+const label = computed(() => alternate.value?.label ?? objectiveLabel.value)
+const maximize = computed(
+  () => alternate.value?.maximize ?? selection.value.objective?.maximize ?? true,
+)
+const filters = ref<Record<string, string>>({})
+const filtering = ref(false)
+const sortKey = ref('')
+const ascending = ref(true)
+watch(
+  () => props.study.uid,
+  () => {
+    scoreKey.value = ''
+    filters.value = {}
+    filtering.value = false
+    sortKey.value = ''
+  },
+)
+watch(scoreKey, () => {
+  sortKey.value = ''
+})
+function score(t: StudyTrial) {
+  return alternate.value ? alternate.value.scores.get(t.id) : t.score
 }
-const ranked = computed(() =>
-  selection.value.candidates.map((group) => ({
-    ...group,
-    settings: settings(group.trials[0]!),
-    members: group.trials.map((trial) => lines.value.find((line) => line.trial === trial)!),
+const candidates = computed(() =>
+  selection.value.candidates.map((group) => {
+    const members = group.trials.map((trial) => lines.value.find((line) => line.trial === trial)!)
+    const values =
+      group.candidate === undefined ? undefined : parameters.value.values.get(group.candidate)
+    const samples = group.trials.map(score).filter((v): v is number => v !== undefined)
+    // Keep the operator's selection and require the same complete seed set for other metrics.
+    const mean = !alternate.value
+      ? group.mean
+      : group.mean !== undefined &&
+          samples.length === selection.value.seeds.length &&
+          samples.length
+        ? samples.reduce((a, b) => a + b, 0) / samples.length
+        : undefined
+    const sd =
+      mean !== undefined && samples.length > 1
+        ? Math.sqrt(samples.reduce((total, v) => total + (v - mean) ** 2, 0) / samples.length)
+        : 0
+    return { ...group, members, values, mean, sd, samples }
+  }),
+)
+type Candidate = (typeof candidates.value)[number]
+// The study controller reserves candidate zero for the original template.
+const baseline = computed(() => candidates.value.find((g) => g.candidate === 0)?.mean)
+const hasResults = computed(() => candidates.value.some((g) => g.mean !== undefined))
+function delta(group: Candidate) {
+  const base = baseline.value
+  if (group.candidate === 0 || base === undefined || base === 0 || group.mean === undefined) return
+  return ((group.mean - base) / Math.abs(base)) * 100
+}
+function change(value: number | undefined) {
+  if (value === undefined) return '—'
+  return (value > 0 ? '+' : '') + value.toFixed(2) + '%'
+}
+const winner = computed(() => candidates.value.find((c) => c.selected))
+const differences = computed(() => {
+  const first = parameters.value.values.get(0)
+  const best = winner.value?.values
+  if (!best || !first) return []
+  return fields.value.flatMap(({ key, label }) =>
+    first[key] !== undefined && best[key] !== undefined && first[key] !== best[key]
+      ? [label + ' ' + first[key] + ' → ' + best[key]]
+      : [],
+  )
+})
+const levels = computed(() =>
+  fields.value.map((f) => ({
+    ...f,
+    options: [...new Set(candidates.value.map((c) => c.values?.[f.key]))]
+      .filter((v) => v !== undefined)
+      .sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })),
   })),
 )
+const visible = computed(() =>
+  candidates.value.filter((group) =>
+    fields.value.every(
+      (f) =>
+        !filters.value[f.key] || filters.value[f.key] === JSON.stringify(group.values?.[f.key]),
+    ),
+  ),
+)
+const points = computed<ParameterPoint[]>(() =>
+  visible.value.flatMap(({ candidate, values, mean, sd, samples, selected }) => {
+    if (
+      candidate === undefined ||
+      !values ||
+      mean === undefined ||
+      fields.value.some((f) => values[f.key] === undefined)
+    )
+      return []
+    return [{ candidate, values, mean, sd, samples, selected }]
+  }),
+)
+function select(candidate: number) {
+  const row = candidates.value.find((c) => c.candidate === candidate)
+  const run = row?.trials[0]?.run
+  if (!multiple.value && run) void router.push(studyTrialLocation(run, route, context))
+  else document.getElementById('study-candidate-' + candidate)?.focus()
+}
+const columns = computed(() => [
+  { key: 'candidate', label: 'Candidate' },
+  ...fields.value.map((f) => ({ key: 'param.' + f.key, label: f.label })),
+  { key: 'score', label: (multiple.value ? 'Mean ' : '') + label.value },
+  ...(multiple.value ? [{ key: 'sd', label: 'Std. dev.' }] : []),
+  { key: 'delta', label: 'vs baseline' },
+])
+function sort(key: string) {
+  ascending.value =
+    sortKey.value === key
+      ? !ascending.value
+      : key === 'score' || key === 'delta'
+        ? !maximize.value
+        : true
+  sortKey.value = key
+}
+const ranked = computed(() => {
+  if (!sortKey.value && !alternate.value) return visible.value
+  const key = sortKey.value || 'score'
+  const direction = (sortKey.value ? ascending.value : !maximize.value) ? 1 : -1
+  function value(g: Candidate) {
+    if (key === 'candidate') return g.candidate
+    if (key === 'score') return g.mean
+    if (key === 'sd') return g.mean === undefined ? undefined : g.sd
+    if (key === 'delta') return delta(g)
+    return g.values?.[key.slice(6)]
+  }
+  return [...visible.value].sort((left, right) => {
+    const a = value(left),
+      b = value(right)
+    if (a === undefined || b === undefined) return Number(a === undefined) - Number(b === undefined)
+    return (
+      direction *
+      (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b)))
+    )
+  })
+})
 </script>
-
 <template>
-  <div class="study-comparison" :class="{ crowded: trials.length > 6 }">
-    <section aria-label="Trial curves" class="trial-curves" v-if="trials.length">
+  <section class="study-comparison" aria-label="Study selection">
+    <div class="study-heading" v-if="candidates.length">
+      <div>
+        <h3>Selection by {{ multiple ? 'mean ' : '' }}validation {{ objectiveLabel }}</h3>
+        <p v-if="!alternate && winner && winner.mean !== undefined" class="study-caption">
+          <strong>{{ winner.name }} won</strong> · {{ formatMetric(winner.mean, '') }}
+          <template v-if="delta(winner) !== undefined">
+            ({{ change(delta(winner)) }} vs baseline)</template
+          >
+          <template v-if="differences.length && differences.length <= 3">
+            · {{ differences.join(' · ') }}</template
+          >
+        </p>
+        <p v-else class="study-caption">
+          <template v-if="selection.objective && !alternate"
+            >{{ selection.objective.maximize ? 'Higher' : 'Lower' }} is better.
+          </template>
+          <template v-if="multiple"
+            >Only candidates that succeed on all declared seeds qualify.
+          </template>
+          <template v-if="alternate"
+            >{{ maximize ? 'Higher' : 'Lower' }} {{ label }} is better. Winner reflects
+            {{ objectiveLabel }}.</template
+          >
+        </p>
+      </div>
       <div class="study-tools">
+        <label v-if="validationMetrics.length"
+          >Validation metric
+          <select v-model="scoreKey" aria-label="Validation metric">
+            <option value="">{{ objectiveLabel }}</option>
+            <option v-for="m in validationMetrics" :key="m.key" :value="m.key">
+              {{ m.label }}
+            </option>
+          </select>
+        </label>
+        <button
+          v-if="fields.length > 2"
+          type="button"
+          class="filter-toggle"
+          :aria-expanded="filtering"
+          @click="filtering = !filtering"
+        >
+          Filters<template v-if="visible.length !== candidates.length">
+            ({{ visible.length }} of {{ candidates.length }})</template
+          >
+        </button>
+        <RouterLink v-if="selection.model" :to="studyModelLocation(selection.model, route, context)"
+          >Selected model <UiIcon name="arrow" :size="15"
+        /></RouterLink>
+      </div>
+    </div>
+    <div v-if="fields.length > 2 && filtering" class="filters">
+      <label v-for="f in levels" :key="f.key"
+        >{{ f.label }}
+        <select v-model="filters[f.key]" :aria-label="'Filter by ' + f.label">
+          <option :value="undefined">All</option>
+          <option
+            v-for="value in f.options"
+            :key="JSON.stringify(value)"
+            :value="JSON.stringify(value)"
+          >
+            {{ value }}
+          </option>
+        </select>
+      </label>
+      <button type="button" v-if="visible.length !== candidates.length" @click="filters = {}">
+        Clear filters
+      </button>
+    </div>
+    <StudyParameterPlots
+      v-if="fields.length && points.length"
+      :key="study.uid"
+      :fields="fields"
+      :points="points"
+      :metric="label"
+      :maximize="maximize"
+      @select="select"
+    />
+    <section>
+      <div class="study-heading">
+        <h3>
+          Candidates
+          <span class="study-caption"
+            >{{ visible.length
+            }}<template v-if="visible.length !== candidates.length">
+              of {{ candidates.length }}</template
+            ></span
+          >
+        </h3>
+        <span v-if="multiple && points.length" class="study-caption"
+          >Points show individual seeds. Bars show ±1 standard deviation.</span
+        >
+        <label v-if="ranked.length > 1" class="mobile-sort"
+          >Sort
+          <select :value="sortKey" @change="sort(($event.target as HTMLSelectElement).value)">
+            <option value="">Default</option>
+            <option v-for="col in columns" :key="col.key" :value="col.key">{{ col.label }}</option>
+          </select>
+          <button v-if="sortKey" type="button" @click="ascending = !ascending">
+            {{ ascending ? 'Ascending' : 'Descending' }}
+          </button>
+        </label>
+      </div>
+      <p v-if="hasRanking" class="study-caption">
+        Positive-label rate counts rows with at least one future label. Each row represents one
+        entity at one cutoff.
+      </p>
+      <div class="study-table" v-if="ranked.length">
+        <table>
+          <thead>
+            <tr>
+              <th
+                v-for="c in columns"
+                :key="c.key"
+                scope="col"
+                :aria-sort="sortKey === c.key ? (ascending ? 'ascending' : 'descending') : 'none'"
+              >
+                <button type="button" @click="sort(c.key)">
+                  {{ c.label
+                  }}<span aria-hidden="true">{{
+                    sortKey === c.key ? (ascending ? ' ↑' : ' ↓') : ' ↕'
+                  }}</span>
+                </button>
+              </th>
+              <th v-if="hasRanking" scope="col">Validation ranking</th>
+              <th v-if="multiple" scope="col">By seed</th>
+              <th v-else scope="col">Model</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="group in ranked"
+              :key="group.name"
+              class="candidate"
+              :id="'study-candidate-' + group.candidate"
+              tabindex="-1"
+            >
+              <th scope="row">
+                <RouterLink
+                  v-if="!multiple && group.trials[0]?.run"
+                  :to="studyTrialLocation(group.trials[0].run, route, context)"
+                  >{{ group.name }}</RouterLink
+                >
+                <strong v-else>{{ group.name }}</strong>
+                <span v-if="group.selected" class="winner">Winner</span>
+                <span v-if="group.candidate === 0" class="baseline">Baseline</span>
+                <template v-if="!multiple">
+                  <small v-if="group.trials[0]?.phase !== 'Succeeded'">{{
+                    group.trials[0]?.phase
+                  }}</small>
+                  <small v-if="group.trials[0]?.failure">{{ group.trials[0].failure }}</small>
+                  <small v-if="group.members[0]?.status">{{ group.members[0].status }}</small>
+                </template>
+              </th>
+              <td v-for="f in fields" :key="f.key" :data-label="f.label">
+                {{ group.values?.[f.key] ?? '—' }}
+              </td>
+              <td class="mean" :data-label="label">
+                {{ group.mean === undefined ? '—' : formatMetric(group.mean, '') }}
+              </td>
+              <td v-if="multiple" data-label="Std. dev.">
+                {{ group.mean === undefined ? '—' : formatMetric(group.sd, '') }}
+              </td>
+              <td data-label="vs baseline">{{ change(delta(group)) }}</td>
+              <td v-if="hasRanking" class="ranking" data-label="Validation ranking">
+                <template v-for="line in group.members" :key="line.trial.id">
+                  <div v-if="line.ranking">
+                    <small>
+                      <template v-if="multiple">Seed {{ line.trial.seed }} · </template>
+                      Positive labels {{ formatMetric(line.ranking.rate, 'fraction') }} ({{
+                        line.ranking.nonemptyRows.toLocaleString()
+                      }}
+                      of {{ line.ranking.rows.toLocaleString() }})
+                    </small>
+                    <span v-if="line.ranking.overall !== undefined">
+                      NDCG@{{ line.ranking.k }} ·
+                      {{ formatMetric(line.ranking.overall, '') }} overall<template
+                        v-if="line.ranking.nonempty !== undefined"
+                      >
+                        · {{ formatMetric(line.ranking.nonempty, '') }} on nonempty rows</template
+                      >
+                    </span>
+                  </div>
+                </template>
+              </td>
+              <td v-if="multiple" class="seeds">
+                <div class="seed" v-for="line in group.members" :key="line.trial.id">
+                  <RouterLink
+                    v-if="line.trial.run"
+                    :to="studyTrialLocation(line.trial.run, route, context)"
+                    :title="line.trial.run.name"
+                    :aria-label="
+                      line.label +
+                      ' · ' +
+                      (score(line.trial) === undefined
+                        ? line.trial.phase
+                        : formatMetric(score(line.trial), ''))
+                    "
+                  >
+                    <i
+                      v-if="line.plotted"
+                      aria-hidden="true"
+                      :style="{
+                        color: 'var(' + line.color + ')',
+                        borderTopStyle: line.dash.length ? 'dashed' : 'solid',
+                      }"
+                    />
+                    Seed {{ line.trial.seed }} ·
+                    {{
+                      score(line.trial) === undefined
+                        ? line.trial.phase
+                        : formatMetric(score(line.trial), '')
+                    }}
+                  </RouterLink>
+                  <span v-else>Seed {{ line.trial.seed }} · {{ line.trial.phase }}</span>
+                  <small v-if="line.trial.failure">{{ line.trial.failure }}</small>
+                  <small
+                    v-if="
+                      line.trial.run &&
+                      line.trial.run.uid === selection.winningRun?.uid &&
+                      line.trial.run.name === selection.winningRun.name
+                    "
+                    >Selected model source</small
+                  >
+                  <small v-if="line.status">{{ line.status }}</small>
+                </div>
+              </td>
+              <td v-else data-label="Model">
+                <RouterLink
+                  v-if="group.trials[0]?.model"
+                  :to="studyModelLocation(group.trials[0].model, route, context)"
+                  :aria-label="'Model for ' + group.name"
+                  >View model</RouterLink
+                ><template v-else>—</template>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-else class="study-caption">
+        {{
+          candidates.length
+            ? 'No candidates match these filters.'
+            : 'Trials appear after the study is admitted.'
+        }}
+      </p>
+    </section>
+    <section
+      aria-label="Trial curves"
+      class="trial-curves"
+      v-if="plotted.length || (metrics.length && (route.query.metric || !hasResults || iterative))"
+    >
+      <div class="study-tools">
+        <h3>Learning curves</h3>
         <label v-if="metrics.length">
           Chart metric
           <select aria-label="Chart metric" :value="metric?.key" @change="choose('metric', $event)">
@@ -150,88 +524,8 @@ const ranked = computed(() =>
         >
       </p>
     </section>
-    <section aria-label="Study selection">
-      <div class="study-heading">
-        <div>
-          <h3>Selection by mean validation {{ objectiveLabel }}</h3>
-          <p class="study-caption">
-            <template v-if="selection.objective"
-              >{{ selection.objective.maximize ? 'Higher' : 'Lower' }} is better. </template
-            >Only candidates that succeed on all declared seeds qualify.
-          </p>
-        </div>
-        <RouterLink
-          v-if="selection.model"
-          :to="studyModelLocation(selection.model, route, context)"
-        >
-          Selected model <UiIcon name="arrow" :size="15" />
-        </RouterLink>
-      </div>
-      <div v-if="ranked.length" class="study-table">
-        <div class="candidate labels" aria-hidden="true">
-          <span>Candidate</span><span>Validation score by seed</span><span>Mean</span>
-        </div>
-        <div v-for="group in ranked" :key="group.name" class="candidate">
-          <div class="candidate-name">
-            <strong>{{ group.name }}</strong>
-            <span v-if="group.selected" class="winner"
-              ><UiIcon name="check" :size="14" /> Selected</span
-            >
-            <small v-if="group.settings">{{ group.settings }}</small>
-          </div>
-          <div class="seeds">
-            <div class="seed" v-for="line in group.members" :key="line.trial.id">
-              <RouterLink
-                v-if="line.trial.run"
-                :to="studyTrialLocation(line.trial.run, route, context)"
-                :title="line.trial.run.name"
-                :aria-label="
-                  line.label +
-                  ' · ' +
-                  (line.trial.score === undefined
-                    ? line.trial.phase
-                    : formatMetric(line.trial.score, ''))
-                "
-              >
-                <i
-                  v-if="line.plotted"
-                  aria-hidden="true"
-                  :style="{
-                    color: 'var(' + line.color + ')',
-                    borderTopStyle: line.dash.length ? 'dashed' : 'solid',
-                  }"
-                />
-                Seed {{ line.trial.seed }} ·
-                {{
-                  line.trial.score === undefined
-                    ? line.trial.phase
-                    : formatMetric(line.trial.score, '')
-                }}
-              </RouterLink>
-              <span v-else>Seed {{ line.trial.seed }} · {{ line.trial.phase }}</span>
-              <small v-if="line.trial.failure">{{ line.trial.failure }}</small>
-              <small
-                v-if="
-                  line.trial.run &&
-                  line.trial.run.uid === selection.winningRun?.uid &&
-                  line.trial.run.name === selection.winningRun.name
-                "
-                >Selected model source</small
-              >
-              <small v-if="line.status">{{ line.status }}</small>
-            </div>
-          </div>
-          <strong class="mean"
-            ><span>Mean </span
-            >{{ group.mean === undefined ? '—' : formatMetric(group.mean, '') }}</strong
-          >
-        </div>
-      </div>
-      <p v-else class="study-caption">Trials appear after the study is admitted.</p>
-    </section>
-  </div>
+  </section>
 </template>
-
 <style scoped>
 .study-comparison,
 .trial-curves,
@@ -250,7 +544,7 @@ const ranked = computed(() =>
 .study-heading,
 .study-tools,
 .study-tools label,
-.candidate-name {
+.filters label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -261,21 +555,19 @@ const ranked = computed(() =>
   justify-content: space-between;
   margin-bottom: 0.75rem;
 }
-.crowded .trial-curves {
-  order: 1;
-}
-.study-heading h3,
+
+h3,
 .study-caption {
   margin: 0;
 }
-.study-heading h3 {
+h3 {
   font-size: 0.95rem;
   margin-bottom: 0.25rem;
 }
 .study-caption,
 .study-tools label,
 .candidate small,
-.labels {
+.filters {
   font-size: 0.77rem;
   color: var(--color-muted);
 }
@@ -287,7 +579,7 @@ const ranked = computed(() =>
 .study-plots.multiple {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
 }
-.study-tools select {
+.study-comparison :deep(select) {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 6px;
@@ -312,43 +604,81 @@ const ranked = computed(() =>
   text-underline-offset: 3px;
   justify-self: start;
 }
-.candidate {
-  border-bottom: 1px solid var(--color-border);
-  display: grid;
-  align-items: start;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 3fr) minmax(5rem, 0.5fr);
-  gap: 1rem;
-  padding: 0.8rem 0.25rem;
-  font-variant-numeric: tabular-nums;
+.filter-toggle {
+  color: var(--color-primary);
+  font-weight: 600;
 }
-.candidate.labels {
-  padding-block: 0.35rem;
+.study-caption strong {
+  color: var(--color-text);
 }
-.candidate > *:last-child {
-  text-align: end;
+.study-comparison > .study-heading {
+  margin-bottom: 0;
 }
-.candidate-name {
-  gap: 0.25rem 0.5rem;
+.study-table {
+  overflow-x: auto;
 }
-.candidate-name small {
+.study-table table {
+  border-collapse: collapse;
   width: 100%;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.81rem;
+  white-space: nowrap;
+}
+th,
+td {
+  text-align: right;
+  padding: 0.64rem 0.55rem;
+  border-bottom: 1px solid var(--color-border);
+  font-weight: 400;
+}
+th:first-child,
+.seeds {
+  text-align: left;
+}
+thead th,
+.baseline {
+  color: var(--color-muted);
+  font-size: 0.76rem;
+}
+button {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+button:hover,
+button:focus-visible,
+.filters button,
+.filter-toggle[aria-expanded='true'] {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+.filters {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mean {
+  font-weight: 650;
+}
+.winner,
+.baseline {
+  margin-left: 0.55rem;
 }
 .winner {
-  font-size: 0.73rem;
-  font-weight: 600;
   color: var(--color-primary);
-  gap: 0.15rem;
+  font-size: 0.74rem;
+  font-weight: 650;
 }
-.seeds {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: 0.65rem;
+.ranking {
+  white-space: normal;
+  min-width: 12rem;
+  font-size: 0.77rem;
 }
 .seed {
-  display: grid;
-  gap: 0.15rem;
-  align-content: start;
-  min-width: 0;
+  padding-block: 0.18rem;
 }
 .seed i {
   display: inline-block;
@@ -356,26 +686,56 @@ const ranked = computed(() =>
   width: 1.1rem;
   border-top: 2px solid;
 }
-.mean span {
+.candidate small {
+  display: block;
+  white-space: normal;
+}
+.mobile-sort {
   display: none;
 }
 @media (max-width: 720px) {
-  .candidate.labels {
+  .mobile-sort {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    font-size: 0.75rem;
+  }
+  .study-table table,
+  tbody {
+    display: block;
+    white-space: normal;
+  }
+  thead {
     display: none;
   }
   .candidate {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.55rem;
-    padding: 0.9rem 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.95rem;
+    align-items: start;
+    border-bottom: 1px solid var(--color-border);
+    padding: 0.7rem 0;
   }
+  th,
+  td {
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  th,
   .seeds {
-    grid-area: 2/1/3/3;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    width: 100%;
   }
-  .mean span {
-    display: inline;
+  td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--color-muted);
+    font-size: 0.72rem;
+    font-weight: 400;
+    margin-bottom: 0.2rem;
   }
-  .study-tools label {
+  .filters label {
     display: grid;
     gap: 0.3rem;
   }
