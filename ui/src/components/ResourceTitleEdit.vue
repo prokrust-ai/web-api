@@ -11,7 +11,12 @@ import { explicitTitle } from '../resource-title'
 import { refreshRecentQueries } from '../recent-queries'
 import UiIcon from './UiIcon.vue'
 
-const props = defineProps<{ kind: Kind; resource: Resource; disabled?: boolean }>()
+const props = defineProps<{
+  kind: Kind
+  resource: Resource
+  disabled?: boolean
+  showLabel?: boolean
+}>()
 const emit = defineEmits<{ updated: [resource: Resource] }>()
 const editableKinds: Kind[] = [
   'PredictionQuery',
@@ -92,12 +97,13 @@ async function save() {
     severity="secondary"
     size="small"
     class="title-edit"
+    :label="showLabel ? 'Edit title' : undefined"
     :disabled="disabled"
     :aria-label="`Edit title for ${resource.name}`"
     title="Edit title"
     @click="open"
   >
-    <template #icon><UiIcon name="edit" :size="15" /></template>
+    <template v-if="!showLabel" #icon><UiIcon name="edit" :size="15" /></template>
   </Button>
   <Dialog
     v-model:visible="visible"

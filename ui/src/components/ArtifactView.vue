@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, onScopeDispose, useId, watch } from 'vue'
+import { computed, nextTick, ref, onScopeDispose, useId, watch } from 'vue'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
 import Message from 'primevue/message'
 import { catalog, prediction, options, errorText } from '../api'
 import PreviewGrid from './PreviewGrid.vue'
+import RefreshButton from './RefreshButton.vue'
 import UiIcon from './UiIcon.vue'
 import { identity } from '../resources'
 import { collectDownload } from '../download'
@@ -15,6 +16,9 @@ import type {
 } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const props = defineProps<{ resource: Resource; kind: 'TableSnapshot' | 'PredictionRun' }>()
 const pickerId = useId()
+const predictionPreview = computed(() => props.kind === 'PredictionRun')
+const rowLimit = computed(() => (predictionPreview.value ? 10 : 50))
+const previewPanel = ref<HTMLElement>()
 const files = ref<ArtifactFile[]>([]),
   fileIndex = ref<number>(),
   manifest = ref(''),
@@ -56,7 +60,7 @@ async function list(more = false) {
     )
     if (signal.aborted) return
     if (more && r.manifestDigest !== manifest.value)
-      throw new Error('Publication changed. Reload the file list.')
+      throw new Error('Publication changed. Refresh the file list.')
     files.value = more ? [...files.value, ...r.files] : r.files
     manifest.value = r.manifestDigest
     nextFiles.value = r.nextOffset
@@ -89,7 +93,7 @@ async function show(page: 'first' | 'next' | 'previous' = 'first') {
         manifestDigest: manifest.value,
         fileIndex: fileIndex.value,
         rowOffset: requested,
-        rowLimit: 50,
+        rowLimit: rowLimit.value,
       },
       options(signal),
     )
@@ -99,6 +103,13 @@ async function show(page: 'first' | 'next' | 'previous' = 'first') {
     else history.value = []
     offset.value = requested
     preview.value = result
+    if (predictionPreview.value && page !== 'first') {
+      await nextTick()
+      const panel = previewPanel.value
+      if (panel && panel.getBoundingClientRect().top < 0) {
+        panel.scrollIntoView({ block: 'start' })
+      }
+    }
   } catch (e) {
     if (!signal.aborted) {
       preview.value = undefined
@@ -150,23 +161,12 @@ onScopeDispose(() => controller.abort())
 <template>
   <section class="panel stack artifact-panel" aria-label="Published files">
     <header class="actions between artifact-header">
-      <div>
-        <h3>Published files</h3>
-        <p>
-          Preview up to 50 rows at a time. Browser previews and downloads support files up to 16
-          MiB.
-        </p>
-      </div>
-      <Button
-        label="Reload files"
-        text
-        severity="secondary"
-        size="small"
-        :disabled="busy"
-        @click="list()"
-      >
-        <template #icon><UiIcon name="refresh" /></template>
-      </Button>
+      <h3>Published files</h3>
+      <RefreshButton label="Refresh files" show-label :disabled="busy" @click="list()" />
+      <p>
+        Preview up to {{ rowLimit }} rows at a time. Browser previews and downloads support files up
+        to 16 MiB.
+      </p>
     </header>
     <div v-if="files.length" class="artifact-file">
       <div class="field artifact-picker">
@@ -214,7 +214,12 @@ onScopeDispose(() => controller.abort())
       Verifying and reading published content…
     </p>
     <p v-if="!busy && !error && !files.length" class="artifact-status muted">No published files.</p>
-    <div v-if="preview" class="artifact-preview">
+    <div
+      v-if="preview"
+      ref="previewPanel"
+      class="artifact-preview"
+      :class="{ 'prediction-preview': predictionPreview }"
+    >
       <PreviewGrid :columns="preview.columns" :rows="preview.rows" :row-offset="offset" />
       <footer class="actions between">
         <small class="muted" role="status">
@@ -252,8 +257,14 @@ onScopeDispose(() => controller.abort())
 .artifact-panel {
   gap: 0.85rem;
 }
+.artifact-header {
+  row-gap: 0.25rem;
+}
 .artifact-header h3 {
-  margin-bottom: 0.3rem;
+  margin: 0;
+}
+.artifact-header p {
+  flex-basis: 100%;
 }
 .artifact-header p,
 .artifact-status {
@@ -284,9 +295,14 @@ onScopeDispose(() => controller.abort())
   min-height: 1.25rem;
 }
 .artifact-preview {
-  overflow: hidden;
+  overflow: clip;
+  scroll-margin-block-start: 1rem;
   border: 1px solid var(--color-border);
   border-radius: 7px;
+}
+.prediction-preview :deep(.preview-grid) {
+  max-height: none;
+  overflow-x: auto;
 }
 .artifact-preview :deep(.preview-grid) {
   border: 0;

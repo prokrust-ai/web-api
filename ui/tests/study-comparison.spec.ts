@@ -163,6 +163,9 @@ test('study compares all trials and restores metric and axis after a child visit
     /NDCG@10 by epoch.*Candidate 2 · Seed 67/,
   )
   await expect(comparison).toContainText('4 of 4 trials plotted')
+  const refresh = comparison.getByRole('button', { name: 'Refresh trial curves', exact: true })
+  await expect(refresh).toHaveText('Refresh trial curves')
+  await expect(refresh.locator('svg')).toHaveCount(0)
   expect(peak()).toBeLessThanOrEqual(2)
   await expect(comparison.getByRole('option', { name: /Test/ })).toHaveCount(0)
   const table = page.getByRole('region', { name: 'Study selection' })

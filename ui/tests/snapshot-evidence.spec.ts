@@ -17,10 +17,18 @@ for (const width of [1440, 390]) {
       ['Tables', 'orders'],
       ['Graphs', 'commerce'],
     ]) {
-      await page
-        .getByRole('group', { name: 'Data resources' })
-        .getByRole('button', { name: title, exact: true })
-        .click()
+      if (width === 390) {
+        await page.getByRole('button', { name: 'Menu', exact: true }).click()
+        await page
+          .getByRole('navigation', { name: 'Data navigation' })
+          .getByRole('link', { name: title, exact: true })
+          .click()
+      } else {
+        await page
+          .getByRole('group', { name: 'Data resources' })
+          .getByRole('button', { name: title, exact: true })
+          .click()
+      }
       const row = page
         .getByRole('row')
         .filter({ has: page.getByRole('button', { name, exact: true }) })

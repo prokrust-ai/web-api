@@ -9,6 +9,7 @@ import { chartBounds, studySelection, type StudyTrial } from '../study-compariso
 import { useStudyComparison } from '../use-study-comparison'
 import { formatMetric, metricGroup } from '../training-diagnostics'
 import TrainingMetricChart from './diagnostics/TrainingMetricChart.vue'
+import RefreshButton from './RefreshButton.vue'
 import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{ study: Resource }>()
@@ -113,9 +114,7 @@ const ranked = computed(() =>
             </option>
           </select>
         </label>
-        <button type="button" :disabled="busy" @click="refresh" aria-label="Refresh trial curves">
-          <UiIcon name="refresh" :size="14" /> Refresh
-        </button>
+        <RefreshButton label="Refresh trial curves" show-label :disabled="busy" @click="refresh" />
       </div>
       <div
         v-if="metric && axis && groups.length"
@@ -288,8 +287,7 @@ const ranked = computed(() =>
 .study-plots.multiple {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
 }
-.study-tools select,
-.study-tools button {
+.study-tools select {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 6px;
@@ -299,20 +297,14 @@ const ranked = computed(() =>
   cursor: pointer;
   max-width: 100%;
 }
-.study-tools button,
 .study-comparison a,
 .winner {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
 }
-.study-tools button {
+.study-tools .refresh-button {
   margin-inline-start: auto;
-  font-size: 0.76rem;
-}
-.study-tools button:disabled {
-  cursor: wait;
-  color: var(--color-muted);
 }
 .study-comparison a {
   color: var(--color-primary);

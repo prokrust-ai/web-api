@@ -44,7 +44,14 @@ test('recent queries show the first five API results before any visits and keep 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(toggle).toBeHidden()
   await expect(recent).toBeHidden()
-  await expect(sidebar.getByRole('link', { name: 'Queries', exact: true })).toBeVisible()
+  await expect(sidebar).toBeHidden()
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
+  await expect(recent).toBeVisible()
+  await sidebar.getByRole('link', { name: 'Queries', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Workspace menu' })).toBeHidden()
+  await expect(page).toHaveURL(/\/ui\/queries$/)
 })
 
 test('replaced links are dropped and each login gets the current workspace list', async ({
