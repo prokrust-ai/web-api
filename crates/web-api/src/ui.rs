@@ -1,7 +1,10 @@
 use axum::{
     Router,
     extract::Request,
-    http::{HeaderValue, Method, header::ACCEPT},
+    http::{
+        HeaderValue, Method,
+        header::{ACCEPT, IF_MODIFIED_SINCE, LAST_MODIFIED},
+    },
     middleware,
     response::Redirect,
     routing::get,
@@ -72,10 +75,16 @@ pub fn with_ui(router: Router, directory: impl AsRef<std::path::Path>) -> Router
     let assets = ServeDir::new(&directory);
     let index = ServeFile::new(directory.as_ref().join("index.html"));
     let files = Router::new()
-        .fallback(move |request: Request| {
+        .fallback(move |mut request: Request| {
             let assets = assets.clone();
             let index = index.clone();
             async move {
+                // Reproducible images give different releases the same file timestamps.
+                // Only the content-hashed asset URLs can safely reuse a cached response.
+                let versioned = request.uri().path().starts_with("/assets/");
+                if !versioned {
+                    request.headers_mut().remove(IF_MODIFIED_SINCE);
+                }
                 let response = if matches!(*request.method(), Method::GET | Method::HEAD)
                     && ui_route(request.uri().path())
                     && accepts_html(&request)
@@ -84,7 +93,11 @@ pub fn with_ui(router: Router, directory: impl AsRef<std::path::Path>) -> Router
                 } else {
                     assets.oneshot(request).await
                 };
-                response.unwrap_or_else(|never| match never {})
+                let mut response = response.unwrap_or_else(|never| match never {});
+                if !versioned {
+                    response.headers_mut().remove(LAST_MODIFIED);
+                }
+                response
             }
         })
         .layer(middleware::map_response(|mut response: axum::response::Response| async move {
@@ -122,6 +135,11 @@ mod tests {
         )
         .unwrap();
         std::fs::write(directory.join("assets/app.js"), "export const ui = true;").unwrap();
+        // Published images use the epoch for every version of index.html.
+        std::fs::File::open(directory.join("index.html"))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
         let config = kube::Config::new("http://127.0.0.1:1".parse().unwrap());
         let app = with_ui(crate::router(Arc::new(config)), &directory);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -169,6 +187,7 @@ mod tests {
         ];
         let navigations = [
             "/ui/",
+            "/ui/index.html",
             "/ui/activity",
             "/ui/data/graphs/commerce?uid=exact",
             "/ui/queries/new/definition",
@@ -203,7 +222,7 @@ mod tests {
             let response = tokio::task::spawn_blocking(move || {
                 let mut socket = std::net::TcpStream::connect(address).unwrap();
                 socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
-                write!(socket, "{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nAccept: {accept}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}").unwrap();
+                write!(socket, "{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nAccept: {accept}\r\nIf-Modified-Since: Thu, 01 Jan 1970 00:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}").unwrap();
                 let mut bytes = Vec::new(); socket.read_to_end(&mut bytes).unwrap();
                 String::from_utf8(bytes).unwrap()
             }).await.unwrap();
@@ -213,6 +232,11 @@ mod tests {
             );
             assert!(response.contains(contains), "{path}: {response}");
             if path.starts_with("/ui/") && status == "200" {
+                assert_eq!(
+                    response.contains("last-modified:"),
+                    path.starts_with("/ui/assets/"),
+                    "{path}: {response}"
+                );
                 assert!(response.contains("content-security-policy:"));
                 assert!(response.contains("x-content-type-options: nosniff"));
             }
