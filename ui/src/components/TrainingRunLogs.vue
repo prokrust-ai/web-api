@@ -18,7 +18,7 @@ const props = defineProps<{ resource: Resource }>()
 const active = computed(() => isActiveTraining(props.resource))
 const workflow = computed(() => text(field(props.resource.status, 'workflowRef.name')))
 const workflowUid = computed(() => text(field(props.resource.status, 'workflowRef.uid')))
-const output = ref<HTMLElement>()
+const tailNote = ref<HTMLElement>()
 const lines = shallowRef<TrainingLine[]>([])
 const trimmed = ref(false)
 const pending = ref(true)
@@ -58,13 +58,18 @@ watch(
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
-        const box = output.value
-        const follow = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 24
+        // Follow only while the reader can see the end, including inside Activity.
+        const end = tailNote.value
+        const bounds = end?.getBoundingClientRect()
+        const panel = end?.closest('[role="dialog"]')?.getBoundingClientRect()
+        const follow =
+          bounds &&
+          bounds.top >= Math.max(0, panel?.top ?? 0) &&
+          bounds.bottom <= Math.min(window.innerHeight, panel?.bottom ?? Infinity) + 1
         lines.value = tail.slice()
         if (follow)
           void nextTick(() => {
-            if (output.value && !controller.signal.aborted)
-              output.value.scrollTop = output.value.scrollHeight
+            if (!controller.signal.aborted) end?.scrollIntoView({ block: 'nearest' })
           })
       })
     }
@@ -167,14 +172,7 @@ watch(
       <div v-for="[pod, message] in failures" :key="pod">{{ pod }} · {{ message }}</div>
       <button type="button" @click="retry++">Retry logs</button>
     </div>
-    <div
-      ref="output"
-      class="output"
-      role="log"
-      aria-label="Main container logs"
-      tabindex="0"
-      aria-live="off"
-    >
+    <div class="output" role="log" aria-label="Main container logs" aria-live="off">
       <div v-for="(entry, index) in lines" :key="index">
         <span>{{ entry.prefix }}</span> <span>{{ entry.line }}</span>
       </div>
@@ -182,7 +180,7 @@ watch(
         pending ? 'Looking for training pods…' : 'Waiting for output from main containers…'
       }}</template>
     </div>
-    <small
+    <small ref="tailNote"
       >Latest {{ tailLimit }} lines across all main containers{{
         trimmed ? ' · Earlier output trimmed' : ''
       }}. Logs close when training ends.</small
@@ -212,9 +210,6 @@ watch(
 .output {
   min-width: 0;
   min-height: 8rem;
-  max-height: min(58vh, 36rem);
-  overflow: auto;
-  overscroll-behavior: contain;
   padding: 0.9rem;
   border-radius: 6px;
   color: #f4f4f5;

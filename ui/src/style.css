@@ -407,6 +407,8 @@ pre {
   overflow: auto;
 }
 .log {
+  max-height: none;
+  overflow: visible;
   background: var(--color-log-background);
   color: var(--color-log-text);
   min-height: 100px;
