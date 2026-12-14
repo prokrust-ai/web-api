@@ -140,6 +140,7 @@ const groupedContexts = computed(() =>
   [...workspaceLabels.value]
     .sort((a, b) => a[1].localeCompare(b[1]))
     .map(([namespace, label]) => ({
+      namespace,
       label,
       entries: session.contexts
         .filter((context) => context.namespace === namespace)
@@ -460,7 +461,7 @@ async function signOut() {
             option-group-children="entries"
             option-value="id"
             option-label="label"
-            placeholder="Choose workspace context"
+            placeholder="Select…"
             panel-class="workspace-context-options"
             :disabled="switching || !session.contexts.length"
             @update:model-value="changeContext"
@@ -604,21 +605,37 @@ async function signOut() {
       tabindex="-1"
       class="workspace"
     >
-      <h1>
-        {{ session.contexts.length ? 'Choose a workspace context' : 'No workspaces available' }}
-      </h1>
-      <Message v-if="session.accessNotice" severity="warn" role="status">{{
-        session.accessNotice
-      }}</Message>
-      <p v-if="session.contexts.length">
-        Select a namespace and ServiceAccount in the workspace menu to continue.
-      </p>
-      <Button
-        v-if="mobile && session.contexts.length"
-        label="Choose workspace"
-        @click="menuOpen = true"
-      />
-      <RefreshButton label="Refresh access" outlined @click="reloadAccess" />
+      <div class="workspace-choices">
+        <h1>{{ session.contexts.length ? 'Choose a workspace' : 'No workspaces available' }}</h1>
+        <Message v-if="session.accessNotice" severity="warn" role="status">{{
+          session.accessNotice
+        }}</Message>
+        <p v-if="session.contexts.length" class="muted">Select a role to open its workspace.</p>
+        <section
+          v-for="group in groupedContexts"
+          :key="group.namespace"
+          :aria-label="group.label"
+          class="workspace-choice"
+        >
+          <h2>{{ group.label }}</h2>
+          <button
+            v-for="entry in group.entries"
+            :key="entry.id"
+            type="button"
+            :disabled="switching"
+            @click="changeContext(entry.id)"
+          >
+            <span>
+              <strong>{{ entry.display_name || entry.service_account }}</strong>
+              <small v-if="entry.display_name && entry.display_name !== entry.service_account">{{
+                entry.service_account
+              }}</small>
+            </span>
+            <span>Open</span>
+          </button>
+        </section>
+        <RefreshButton label="Refresh access" show-label @click="reloadAccess" />
+      </div>
     </main>
     <main
       v-else
@@ -652,5 +669,49 @@ async function signOut() {
   display: grid;
   gap: 12px;
   min-width: 0;
+}
+.workspace-choices {
+  max-width: 580px;
+  margin: 2vh auto 0;
+  overflow-wrap: anywhere;
+}
+.workspace-choices h1 {
+  font-size: clamp(22px, 4vw, 28px);
+}
+.workspace-choice {
+  margin: 24px 0 14px;
+}
+.workspace-choice h2 {
+  font-size: 17px;
+}
+.workspace-choice button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  margin: 6px 0;
+  padding: 10px 14px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.workspace-choice button:is(:hover, :focus-visible) {
+  border-color: var(--color-primary);
+  background: var(--color-subtle);
+}
+.workspace-choice small {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-muted);
+}
+.workspace-choice button > span:last-child {
+  flex: none;
+  color: var(--color-primary);
+  font-weight: 600;
 }
 </style>
