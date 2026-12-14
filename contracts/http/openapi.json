@@ -1260,7 +1260,7 @@
                     },
                     "workspace_title": {
                       "type": "string",
-                      "description": "Source preview. Workspace title from the prokrust.ai/workspace-title namespace annotation. Omitted if unreadable or empty. Use namespace for API operations."
+                      "description": "Source preview. Workspace title from the prokrust.ai/title namespace annotation. Omitted if unreadable or empty. Use namespace for API operations."
                     }
                   },
                   "required": [
@@ -1352,7 +1352,7 @@
           },
           "workspace_title": {
             "type": "string",
-            "description": "Source preview. Workspace title from the prokrust.ai/workspace-title namespace annotation. Omitted if unreadable or empty. Use namespace for API operations."
+            "description": "Source preview. Workspace title from the prokrust.ai/title namespace annotation. Omitted if unreadable or empty. Use namespace for API operations."
           }
         },
         "required": [
@@ -1429,7 +1429,7 @@
           },
           "workspace_title": {
             "type": "string",
-            "description": "Source preview. Workspace title from the prokrust.ai/workspace-title namespace annotation. Omitted if unreadable or empty. Use namespace for API operations."
+            "description": "Source preview. Workspace title from the prokrust.ai/title namespace annotation. Omitted if unreadable or empty. Use namespace for API operations."
           }
         },
         "required": [

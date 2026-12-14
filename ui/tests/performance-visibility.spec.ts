@@ -58,6 +58,7 @@ for (const [name, cpu, cuda] of [
     )
     await signIn(page)
     await navigate(page, '/train/run/existing-run?uid=existing-run-uid')
+    await page.getByRole('link', { name: 'Details', exact: true }).click()
     const capturePanel = page.locator(panel)
     await expect(capturePanel).toBeVisible()
     if (cpu) {
@@ -105,6 +106,7 @@ test('existing captures remain readable when the capability file is missing', as
   )
   await signIn(page)
   await navigate(page, '/train/run/existing-run?uid=existing-run-uid')
+  await page.getByRole('link', { name: 'Details', exact: true }).click()
   const capturePanel = page.locator(panel)
   await expect(capturePanel.getByRole('button', { name: 'View flamegraph' })).toBeVisible()
   await expect(capturePanel.getByRole('button', { name: 'Download capture' })).toBeVisible()

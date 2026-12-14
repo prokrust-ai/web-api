@@ -614,7 +614,7 @@ export async function fillS3Connection(
 }
 export async function choose(page: Page, label: string, name: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click()
-  await page.getByRole('option', { name: new RegExp('^' + name + ' ·') }).click()
+  await page.getByRole('option', { name: new RegExp('^(?:.*\\()?' + name + '\\)? ·') }).click()
 }
 
 // Navigate to deep links without reloading the in-memory test session.

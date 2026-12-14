@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { resourceLabel } from '../resource-title'
+import { useQueryContext } from '../query-context'
+
 import { fieldHelp } from '../field-help'
 import FieldHelp from './FieldHelp.vue'
 
@@ -10,6 +13,7 @@ import Message from 'primevue/message'
 import { type Kind } from '../api'
 import { useList, ready, phase } from '../resources'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+const context = useQueryContext()
 const props = defineProps<{
   kind: Kind
   label: string
@@ -31,7 +35,7 @@ const choices = computed(() =>
     .filter((r) => !props.filter || props.filter(r))
     .map((r) => ({
       name: r.name,
-      label: `${r.name} · ${props.unavailableReason?.(r) || phase(r)}`,
+      label: `${resourceLabel(props.kind, r, context?.rows.value)} · ${props.unavailableReason?.(r) || phase(r)}`,
       disabled: !!props.unavailableReason?.(r) || (props.readyOnly && !ready(r)),
     })),
 )

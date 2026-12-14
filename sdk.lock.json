@@ -1,7 +1,7 @@
 {
   "control": {
     "module": "buf.build/prokrust/control",
-    "commit": "725343d12f1a46c0a8a514d9472e02c1"
+    "commit": "92e6761fccc14994bafa43be7758cc1e"
   },
   "connector": {
     "module": "buf.build/prokrust/connector",

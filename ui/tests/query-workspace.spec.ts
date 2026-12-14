@@ -37,20 +37,32 @@ test('query navigation keeps associated runs, models and predictions together', 
   await expect(
     page.getByRole('heading', { name: mock.query.name, exact: true }).first(),
   ).toBeVisible()
+  await expect(page).toHaveURL(
+    /models\/this-query-model\?queryUid=existing-query-uid&uid=this-query-model-uid$/,
+  )
+  await expect(page.getByRole('link', { name: 'Evaluation', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await page.getByRole('link', { name: 'Definition', exact: true }).click()
   const graphContext = page.getByRole('region', { name: 'Graph context' })
   await expect(graphContext.getByRole('link', { name: 'commerce' })).toHaveAttribute(
     'href',
     '/ui/data/graphs/commerce?uid=commerce-uid',
   )
   await expect(graphContext.getByText('1 table · 0 relationships')).toBeVisible()
-  await nav.getByRole('link', { name: 'Runs', exact: true }).click()
-  await expect(page.getByRole('button', { name: mock.run.name, exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'unrelated-run', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Studies', exact: true })).toBeVisible()
+  await nav.getByRole('link', { name: 'Training', exact: true }).click()
+  await expect(
+    page
+      .getByRole('region', { name: 'Training history' })
+      .getByRole('link', { name: mock.run.name }),
+  ).toBeVisible()
+  await expect(page.getByRole('link', { name: 'unrelated-run' })).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: /unrelated-/ })).toHaveCount(0)
   await nav.getByRole('link', { name: 'Models', exact: true }).click()
-  await expect(page.getByRole('button', { name: mock.model.name, exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: mock.run.name, exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'unrelated-model', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: mock.model.name, exact: true }).click()
+  await page.getByRole('button', { name: mock.run.name, exact: true }).click()
   const provenance = page.getByRole('complementary', { name: 'Provenance' })
   await expect(provenance.getByRole('link', { name: mock.run.name })).toHaveAttribute(
     'href',
@@ -99,13 +111,21 @@ test('query lists traverse pagination and reject a replaced query deep link', as
   })
   await signIn(page)
   await navigate(page, '/queries/existing-query/runs?queryUid=existing-query-uid')
-  await expect(page.getByRole('button', { name: mock.run.name, exact: true })).toBeVisible()
+  await expect(
+    page
+      .getByRole('region', { name: 'Training history' })
+      .getByRole('link', { name: mock.run.name }),
+  ).toBeVisible()
   expect(tokens).toEqual(['', 'next'])
   mock.query.uid = 'replacement'
   await navigate(page, '/data')
   await navigate(page, '/queries/existing-query/runs?queryUid=existing-query-uid')
   await expect(page.getByRole('alert')).toContainText('This query was replaced')
-  await expect(page.getByRole('button', { name: mock.run.name, exact: true })).toHaveCount(0)
+  await expect(
+    page
+      .getByRole('region', { name: 'Training history' })
+      .getByRole('link', { name: mock.run.name }),
+  ).toHaveCount(0)
 })
 
 test('query definition navigation protects unsaved edits', async ({ page }) => {
@@ -117,13 +137,167 @@ test('query definition navigation protects unsaved edits', async ({ page }) => {
   page.once('dialog', (dialog) => dialog.dismiss())
   await page
     .getByRole('navigation', { name: 'Query navigation' })
-    .getByRole('link', { name: 'Runs' })
+    .getByRole('link', { name: 'Training' })
     .click()
   await expect(pql).toHaveValue('PREDICT changed.amount FOR EACH orders.order_id')
   page.once('dialog', (dialog) => dialog.accept())
   await page
     .getByRole('navigation', { name: 'Query navigation' })
-    .getByRole('link', { name: 'Runs' })
+    .getByRole('link', { name: 'Training' })
     .click()
   await expect(page).toHaveURL(/\/runs\?queryUid=/)
+})
+
+test('a retained model links to its training query while an explicit scoring query owns the batch', async ({
+  page,
+}) => {
+  const mock = await fixture(page)
+  const scoring = resource('scoring-query', mock.query.spec)
+  mock.records.PredictionQuery!.push(scoring)
+  mock.records.TrainingRun = []
+  mock.model.status.trainingQueryRef = { name: mock.query.name, uid: mock.query.uid }
+  const batch = mock.records.PredictionRun![0]!
+  batch.spec.queryRef = { name: scoring.name }
+  Object.assign(batch, {
+    labels: { 'ml.prokrust.ai/query-uid': scoring.uid },
+    annotations: {
+      'ml.prokrust.ai/query-ref': JSON.stringify({
+        name: scoring.name,
+        uid: scoring.uid,
+        generation: 1,
+        semanticDigest: scoring.status.semanticDigest,
+      }),
+    },
+  })
+
+  await signIn(page)
+  await navigate(page, '/queries/existing-query/models?queryUid=existing-query-uid')
+  await page.getByRole('button', { name: mock.run.name, exact: true }).click()
+  const provenance = page.getByRole('complementary', { name: 'Provenance' })
+  await expect(provenance.getByRole('link', { name: mock.run.name })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Training history', exact: true })).toBeVisible()
+  await expect(provenance.getByRole('link', { name: mock.query.name })).toHaveAttribute(
+    'href',
+    /\/queries\/existing-query\/definition\?queryUid=existing-query-uid$/,
+  )
+  await navigate(page, '/queries/existing-query/predictions?queryUid=existing-query-uid')
+  await expect(page.getByRole('heading', { name: 'Predictions', exact: true })).toBeVisible()
+  const entry = page.getByRole('button', { name: batch.name, exact: true })
+  await expect(entry).toHaveCount(0)
+  await navigate(page, '/queries/scoring-query/predictions?queryUid=scoring-query-uid')
+  await expect(entry).toBeVisible()
+})
+
+test('active training opens first and narrow history supports keyboard navigation', async ({
+  page,
+}) => {
+  const { query, run, model } = await fixture(page)
+  run.status.phase = 'Running'
+  run.status.conditions[0].status = 'False'
+  Object.assign(run, { annotations: { 'prokrust.ai/title': 'Active forecast' } })
+  Object.assign(model, { annotations: { 'prokrust.ai/title': 'Saved forecast' } })
+  await signIn(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await navigate(page, '/queries/' + query.name + '?queryUid=' + query.uid)
+  await expect(page.getByRole('heading', { name: 'Active forecast', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Charts', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  const toggle = page.getByRole('button', { name: 'History', exact: true })
+  const history = page.getByRole('navigation', { name: 'Query navigation' })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.press('Enter')
+  await expect(history).toBeVisible()
+  await history.getByRole('link', { name: /^Saved forecast Model/ }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Saved forecast', exact: true })).toBeVisible()
+  await expect(history).toBeHidden()
+  await page.getByRole('link', { name: 'Details', exact: true }).click()
+  await expect(page.getByText(model.name, { exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('link', { name: 'Evaluation', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Active forecast', exact: true })).toBeVisible()
+})
+
+test('an older model diagnostics link continues to its exact run, preserving attempt and view', async ({
+  page,
+}) => {
+  const { query, model, run } = await fixture(page)
+  await signIn(page)
+  await navigate(
+    page,
+    '/queries/' +
+      query.name +
+      '/models/' +
+      model.name +
+      '?queryUid=' +
+      query.uid +
+      '&uid=' +
+      model.uid +
+      '&view=diagnostics&attempt=recorded',
+  )
+  await expect(page.getByRole('link', { name: 'Charts', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  const url = new URL(page.url())
+  expect(url.pathname).toEqual('/ui/queries/' + query.name + '/runs/run/' + run.name)
+  expect(url.searchParams.get('uid')).toBe(run.uid)
+  expect(url.searchParams.get('attempt')).toBe('recorded')
+  expect(url.searchParams.get('view')).toBe('diagnostics')
+})
+
+test('history distinguishes repeated titles and labels the prediction with its pinned model', async ({
+  page,
+}) => {
+  const { records, query, run, model } = await fixture(page)
+  const second = resource('another-query-run', { queryRef: { name: query.name } })
+  second.creationTimestamp = run.creationTimestamp
+  records.TrainingRun!.push(second)
+  for (const item of [run, second])
+    Object.assign(item, { annotations: { 'prokrust.ai/title': 'Forecast' } })
+  Object.assign(model, { annotations: { 'prokrust.ai/title': 'Published forecast' } })
+  await signIn(page)
+  await navigate(page, '/queries/' + query.name + '/definition?queryUid=' + query.uid)
+  const history = page.getByRole('navigation', { name: 'Query navigation' })
+  const first = history.locator('a[href*="/runs/run/' + run.name + '"]')
+  const next = history.locator('a[href*="/runs/run/' + second.name + '"]')
+  await expect(first).toContainText('Forecast')
+  await expect(next).toContainText('Forecast')
+  expect(await first.innerText()).not.toEqual(await next.innerText())
+  await expect(history.locator('a[href*="/predictions/run/"]')).toContainText(
+    'Model · Published forecast',
+  )
+})
+
+test('refreshing model history removes its source link when the run was replaced', async ({
+  page,
+}) => {
+  const { query, run, model } = await fixture(page)
+  model.status.trainingQueryRef = { name: query.name, uid: query.uid }
+  await signIn(page)
+  await navigate(
+    page,
+    '/queries/' +
+      query.name +
+      '/models/' +
+      model.name +
+      '?queryUid=' +
+      query.uid +
+      '&uid=' +
+      model.uid,
+  )
+  const provenance = page.getByRole('complementary', { name: 'Provenance' })
+  const source = provenance.getByRole('link', { name: run.name })
+  const saved = page.getByRole('link', { name: 'Training history', exact: true })
+  await expect(source).toBeVisible()
+  await expect(saved).toHaveCount(0)
+  run.uid = 'replacement-uid'
+  await page.getByRole('button', { name: 'Refresh history' }).click()
+  await expect(source).toHaveCount(0)
+  await expect(saved).toBeVisible()
 })

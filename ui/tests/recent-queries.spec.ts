@@ -57,7 +57,7 @@ test('replaced links are dropped and each login gets the current workspace list'
   await navigate(page, '/queries/existing-query/runs')
   await expect(recent.getByRole('link')).toHaveAttribute(
     'href',
-    /definition\?queryUid=existing-query-uid$/,
+    /existing-query\?queryUid=existing-query-uid$/,
   )
   await navigate(page, '/queries')
   mock.records.PredictionQuery![0]!.uid = 'replacement'
@@ -67,7 +67,7 @@ test('replaced links are dropped and each login gets the current workspace list'
   await navigate(page, '/queries')
   await expect(recent.getByRole('link')).toHaveAttribute(
     'href',
-    /definition\?queryUid=replacement$/,
+    /existing-query\?queryUid=replacement$/,
   )
   await page.getByRole('button', { name: 'Disconnect' }).click()
   mock.records.PredictionQuery = [resource('another-query')]

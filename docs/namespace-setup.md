@@ -2,7 +2,7 @@
 
 ## Workspace title
 
-Set `prokrust.ai/workspace-title` on the Kubernetes Namespace to give the workspace a display name. For example, add the annotation to the namespace manifest in GitOps:
+Set `prokrust.ai/title` on the Kubernetes Namespace to give the workspace a display name. For example, add the annotation to the namespace manifest in GitOps:
 
 ```yaml
 apiVersion: v1
@@ -10,10 +10,29 @@ kind: Namespace
 metadata:
   name: thelook-ecommerce
   annotations:
-    prokrust.ai/workspace-title: "TheLook Ecommerce"
+    prokrust.ai/title: "TheLook Ecommerce"
 ```
 
 The header, browser tab, and workspace picker use the title. A missing or blank annotation falls back to the namespace name. The picker still identifies each access role separately. Kubernetes requests always use the namespace name.
+
+## Resource titles
+
+Use `CatalogService.SetResourceTitle` to set the same `prokrust.ai/title` annotation on a PredictionQuery, TrainingRun, TrainingStudy, Model, PredictionRun, InferenceEndpoint, Table, Graph, TableSnapshot or GraphSnapshot. It requires the caller's Kubernetes `get` and `patch` permissions. Manage Helm and Argo CD resources through their owning configuration.
+
+Copy the UID and resource version from a fresh read. This example changes only the display title.
+
+```json
+{
+  "kind": "PredictionQuery",
+  "namespace": "analytics",
+  "name": "value-query",
+  "uid": "3001a61c-1c61-5f69-8131-1930387b24b2",
+  "resourceVersion": "42",
+  "title": "Event value forecast"
+}
+```
+
+Supply at most 120 Unicode characters on one line after trimming whitespace. Send `"title": ""` to clear the annotation. Omitting the field fails validation. The response contains the updated resource. After a conflict, refresh the resource and check its identity before retrying. Continue to use Kubernetes names and UIDs for references, links and deletion.
 
 ## Namespace setup
 

@@ -183,7 +183,7 @@ async fn fixture(url: &str) -> (Arc<Auth>, Arc<Mutex<Mock>>, tokio::task::JoinHa
                     "prokrust.ai/enrollment-installation":"system"
                 });
                 if let Some(title) = &state.title {
-                    annotations["prokrust.ai/workspace-title"] = json!(title);
+                    annotations["prokrust.ai/title"] = json!(title);
                 }
                 Json(json!({"apiVersion":"v1","kind":"Namespace","metadata":{"name":"team","uid":"ns-1",
                     "labels":{"prokrust.ai/installation":"system"},"annotations":annotations}}))
@@ -754,9 +754,12 @@ async fn service_account_verification_and_bearer_rpc_are_independent_of_oidc_coo
             if path == "/api/v1/namespaces/target" {
                 assert_eq!(req.method(), "GET");
                 assert_eq!(bearer, "Bearer fixture-sa");
-                return (StatusCode::OK, Json(json!({"apiVersion":"v1","kind":"Namespace","metadata":{
-                    "name":"target","annotations":{"prokrust.ai/workspace-title":"Sales analytics"}
-                }})));
+                return (
+                    StatusCode::OK,
+                    Json(json!({"apiVersion":"v1","kind":"Namespace","metadata":{
+                        "name":"target","annotations":{"prokrust.ai/title":"Sales analytics"}
+                    }})),
+                );
             }
             let (code, username) = match (path, bearer) {
                 ("/apis/authentication.k8s.io/v1/selfsubjectreviews", token) => {
@@ -770,7 +773,7 @@ async fn service_account_verification_and_bearer_rpc_are_independent_of_oidc_coo
                         _ => panic!("unexpected review credential"),
                     }
                 }
-                ("/api/v1/namespaces/restricted", "Bearer fixture-sa") => (403,""),
+                ("/api/v1/namespaces/restricted", "Bearer fixture-sa") => (403, ""),
                 (
                     "/api/v1/namespaces/target/configmaps/prokrust-license-usage",
                     "Bearer fixture-sa",

@@ -11,6 +11,8 @@ mod kubernetes;
 mod licensing;
 mod performance;
 mod placement;
+mod query_deletion;
+mod query_inventory;
 mod query_list;
 mod services;
 mod session;
@@ -19,6 +21,7 @@ mod snapshot_build;
 mod snapshot_history;
 mod snapshot_preparation;
 mod study_deletion;
+mod title;
 mod ui;
 mod workspace_placement;
 

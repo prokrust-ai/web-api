@@ -34,8 +34,8 @@ test('cached prediction remains clickable while query resources refresh', async 
   await page.getByRole('button', { name: query.name, exact: true }).click()
   const nav = page.getByRole('navigation', { name: 'Query navigation' })
   await nav.getByRole('link', { name: 'Models', exact: true }).click()
-  await page.getByRole('button', { name: model.name, exact: true }).click()
-  await expect(page.getByRole('heading', { name: model.name, exact: true })).toBeVisible()
+  await page.getByRole('button', { name: run.name, exact: true }).click()
+  await expect(page.getByRole('heading', { name: run.name, exact: true })).toBeVisible()
   holdEnabled = true
   await nav.getByRole('link', { name: 'Predictions', exact: true }).click()
   await arrived

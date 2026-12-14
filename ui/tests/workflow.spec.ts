@@ -140,7 +140,7 @@ test('guided data → query → study → model → prediction with exact previe
     limits: { cpu: '1', memory: '4Gi' },
   })
   expect(study.template.model.fanout).toEqual([16, 4])
-  await page.getByRole('button', { name: 'Inspect selected model' }).click()
+  await page.getByRole('link', { name: 'Selected model', exact: true }).click()
   await expect(page).toHaveURL(
     /\/queries\/revenue-query\/models\/revenue-study-model\?queryUid=revenue-query-uid/,
   )
@@ -217,9 +217,10 @@ test('permission errors, diagnostics, pagination, cancellation and token isolati
   await signIn(page)
   await page.getByRole('button', { name: 'Tables', exact: true }).click()
   await page.getByRole('button', { name: 'Load more', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'second-page-table' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'second-page-table', exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Queries', exact: true }).click()
   await page.getByRole('button', { name: 'existing-query', exact: true }).click()
+  await page.getByRole('link', { name: 'Definition', exact: true }).click()
   await page.getByLabel('Prediction Query Language', { exact: true }).fill('SELECT broken')
   mock.control.failQuery = true
   await page.getByRole('button', { name: 'Review query' }).click()
@@ -229,11 +230,12 @@ test('permission errors, diagnostics, pagination, cancellation and token isolati
   const update = mock.calls.find((c) => c.method === 'UpdatePredictionQuery')!.body
   expect(update.uid).toBe('existing-query-uid')
   expect(update.resourceVersion).toBe('1')
-  await page.getByRole('link', { name: 'Runs', exact: true }).click()
-  await page.getByRole('button', { name: 'existing-run', exact: true }).click()
-  await page.getByRole('link', { name: 'Logs', exact: true }).click()
-  await page.getByRole('button', { name: 'Stream logs', exact: true }).click()
-  await expect(page.getByText('Epoch 1 · validation loss 0.25', { exact: true })).toBeVisible()
+  await page
+    .getByRole('navigation', { name: 'Query navigation' })
+    .getByRole('link', { name: /^existing-run/ })
+    .click()
+  await page.getByRole('link', { name: 'Live logs', exact: true }).click()
+  await expect(page.getByRole('log')).toContainText('Epoch 1 · validation loss 0.25')
   expect(
     mock.calls.filter((c) => c.method === 'GetTrainingRun' && c.body.name === 'existing-run'),
   ).not.toHaveLength(0)
@@ -244,7 +246,7 @@ test('permission errors, diagnostics, pagination, cancellation and token isolati
   )
   mock.control.denyArtifacts = true
   await page.getByRole('link', { name: 'Models', exact: true }).click()
-  await page.getByRole('button', { name: 'revenue-model', exact: true }).click()
+  await page.getByRole('button', { name: 'study-trial', exact: true }).click()
   await expect(page.getByText(/Secret get denied/)).toBeVisible()
   const storage = await page.evaluate(() => ({
     local: { ...localStorage },
@@ -257,7 +259,7 @@ test('permission errors, diagnostics, pagination, cancellation and token isolati
   expect(JSON.stringify(storage)).not.toContain('test-token')
   await page.getByRole('button', { name: 'Disconnect', exact: true }).click()
   await expect(page.getByLabel('Kubernetes bearer token', { exact: true })).toHaveValue('')
-  await expect(page.getByRole('button', { name: 'revenue-model', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'study-trial', exact: true })).toHaveCount(0)
   await page.getByLabel('Namespace', { exact: true }).fill('team-b')
   await page.getByLabel('Kubernetes bearer token', { exact: true }).fill('new-token')
   await page.getByRole('button', { name: 'Open workspace' }).click()
@@ -286,6 +288,7 @@ test('narrow screens remain navigable and stale readiness is blocked', async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole('link', { name: 'Queries', exact: true }).click()
   await page.getByRole('button', { name: 'existing-query', exact: true }).click()
+  await page.getByRole('button', { name: 'History', exact: true }).click()
   await page.getByRole('link', { name: 'Predictions', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Predictions', exact: true })).toBeVisible()
 })

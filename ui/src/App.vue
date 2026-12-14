@@ -20,7 +20,7 @@ import {
   session,
 } from './api'
 import { refreshRecentQueries } from './recent-queries'
-import { queryDefinitionLocation } from './query-resource-navigation'
+import { queryWorkspaceLocation } from './query-resource-navigation'
 import { hasContextDraft } from './context-drafts'
 const router = useRouter()
 const route = useRoute()
@@ -503,12 +503,12 @@ async function signOut() {
                 <RouterLink
                   v-for="query in session.recentQueries"
                   :key="query.uid"
-                  :to="queryDefinitionLocation(query)"
+                  :to="queryWorkspaceLocation(query)"
                   active-class=""
                   :title="query.name"
                   :aria-current="activeQueryUid === query.uid ? 'page' : undefined"
                   :class="{ 'router-link-active': activeQueryUid === query.uid }"
-                  >{{ query.name }}</RouterLink
+                  >{{ query.title }}</RouterLink
                 >
               </nav>
             </template>
