@@ -46,6 +46,20 @@ const rows = [
     gatedWorkers: 1,
   },
 ]
+async function openLicense(page: Page) {
+  const menu = page.getByRole('button', { name: 'Menu', exact: true })
+  const mobile = (page.viewportSize()?.width ?? Infinity) <= 700
+  if (mobile) await menu.click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  if (mobile) {
+    await expect(page.getByRole('dialog', { name: 'Workspace menu' })).toBeHidden()
+    await menu.click()
+  }
+  await page
+    .getByRole('navigation', { name: 'Settings scope' })
+    .getByRole('link', { name: 'Installation', exact: true })
+    .click()
+}
 async function setup(page: Page) {
   await mockApi(page)
   const state = {
@@ -96,8 +110,7 @@ async function setup(page: Page) {
     })
   })
   await signIn(page)
-  await page.getByRole('link', { name: 'Settings', exact: true }).click()
-  await page.getByRole('link', { name: 'Installation', exact: true }).click()
+  await openLicense(page)
   return state
 }
 test('license view shows exact shared allowance and scoped workloads without global availability', async ({
@@ -243,8 +256,7 @@ test('maximum-length namespace stays readable within a 320px license view', asyn
   await page.getByLabel('Namespace', { exact: true }).fill(namespace)
   await page.getByLabel('Kubernetes bearer token', { exact: true }).fill('test-token')
   await page.getByRole('button', { name: 'Open workspace' }).click()
-  await page.getByRole('link', { name: 'Settings', exact: true }).click()
-  await page.getByRole('link', { name: 'Installation', exact: true }).click()
+  await openLicense(page)
   await expect(page.getByText('UID old-uid', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

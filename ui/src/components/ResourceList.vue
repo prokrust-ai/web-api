@@ -15,7 +15,7 @@ import UiIcon from './UiIcon.vue'
 import { catalog, options, session, type Kind } from '../api'
 import SnapshotHistory from './SnapshotHistory.vue'
 import DeleteResource from './DeleteResource.vue'
-import { useList, phase, ready, licenseAdmission } from '../resources'
+import { useList, phase, ready, licenseAdmission, field } from '../resources'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const context = useQueryContext()
 const props = defineProps<{ kind: Kind; title: string; revision?: number; disabled?: boolean }>()
@@ -35,6 +35,14 @@ const statuses = computed(() => [
 function display(resource: Resource) {
   return resourceTitle(props.kind, resource, context?.rows.value)
 }
+const selectedModels = computed(
+  () =>
+    new Set(
+      (context?.rows.value.TrainingStudy || []).map((study) =>
+        field(study.status, 'winner.modelRef.uid'),
+      ),
+    ),
+)
 const modelTitles = computed(() => {
   const titles = new Map<string, string>()
   if (!context || !['PredictionRun', 'InferenceEndpoint'].includes(props.kind)) return titles
@@ -135,6 +143,7 @@ watch(
         <span class="list-count" :aria-label="`${rows.length} loaded`">{{ rows.length }}</span>
       </div>
       <Button
+        v-if="!context || !queryKinds.includes(kind)"
         class="list-refresh"
         aria-label="Refresh"
         :title="`Refresh ${title.toLowerCase()}`"
@@ -191,7 +200,10 @@ watch(
         ><template #body="{ data }"
           ><button class="resource-name" :disabled="disabled" @click="emit('select', data)">
             {{ display(data) }}</button
-          ><small v-if="display(data) !== data.name" class="technical-name muted">{{
+          ><small v-if="kind === 'Model' && selectedModels.has(data.uid)" class="selected-model"
+            >Selected</small
+          >
+          <small v-if="display(data) !== data.name" class="technical-name muted">{{
             data.name
           }}</small>
           <small v-if="modelTitles.has(data.uid)" class="technical-name muted"
@@ -275,6 +287,11 @@ watch(
   </section>
 </template>
 <style scoped>
+.selected-model {
+  margin-left: 0.5rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
 .resource-list {
   padding: 0;
   overflow: hidden;

@@ -4,7 +4,7 @@ import FieldTree from './FieldTree.vue'
 import UiIcon from './UiIcon.vue'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { ref, computed, onScopeDispose, watch } from 'vue'
-import Button from 'primevue/button'
+import RefreshButton from './RefreshButton.vue'
 import Message from 'primevue/message'
 import { training, options, errorText } from '../api'
 import { array, field, identity, object, text } from '../resources'
@@ -172,16 +172,7 @@ onScopeDispose(() => controller.abort())
   <section class="panel stack report-panel">
     <div class="actions between report-header">
       <h3>{{ diagnostics ? 'Final evaluation' : 'Evaluation report' }}</h3>
-      <Button
-        label="Reload report"
-        text
-        severity="secondary"
-        size="small"
-        :loading="busy"
-        @click="load"
-      >
-        <template #icon><UiIcon name="refresh" /></template>
-      </Button>
+      <RefreshButton label="Refresh report" show-label :loading="busy" @click="load" />
     </div>
     <Message v-if="error" severity="error" role="alert">{{ error }}</Message>
     <p v-if="busy && !report" class="report-note" role="status">Loading evaluation report…</p>

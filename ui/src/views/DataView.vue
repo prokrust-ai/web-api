@@ -441,4 +441,11 @@ protectContextDraft(() => dirty.value || graphSaving.value || creating.value)
 .data-heading h1 {
   margin-bottom: 6px;
 }
+
+@media (max-width: 700px) {
+  /* The same collections are available in the workspace menu. */
+  .section-tabs {
+    display: none;
+  }
+}
 </style>

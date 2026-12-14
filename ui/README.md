@@ -159,14 +159,26 @@ RoleBinding, credential mount or ingress.
 
 ## Workspaces
 
+On phones, open **Menu** to switch workspaces, navigate the app, or sign out.
+The same menu holds data collections, query sections and settings scopes.
+On a query result, tap the query name to return to its list. **Actions** shows
+full names, status, related links and controls. Result tabs stay on the page.
+Larger screens keep the sidebar and show section links above the content.
+**Refresh history** updates all lists for the query. Individual panels have
+separate refresh controls for files, reports, performance and trial curves.
+
 - **Data:** manage installed-provider connections, Table schemas and source
   selectors, Graph relationships, and immutable Table/Graph snapshots. Table
   details organize columns, source profiling, relationships and definition
   editing. Provider capabilities determine which inspection and profiling actions
   are available; FullScan requires explicit consent.
 - **Queries** open on active training or the most recent result. Use **Definition**
-  to edit PQL or inspect graph context. **History** groups studies and single runs
-  under Training, alongside Models and Predictions. A study compares its trials on
+  to edit PQL or inspect graph context. **Training**, **Models** and **Predictions**
+  open the corresponding lists, including when viewing an individual result.
+  Start a **New prediction** from the Predictions list or a model page. Starting
+  from a model pins its identity. Ready batch predictions open on **Results**
+  with ten preview rows per page. **Activity** opens the inspector for
+  the current run, study or endpoint. A study compares its trials on
   shared axes and marks the controller's selection. Open a trial for its charts or
   a model for evaluation and a link to its source. Use **Details** to check inputs,
   configuration and identity. Available saved training history stays accessible

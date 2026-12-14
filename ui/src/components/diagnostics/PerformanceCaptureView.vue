@@ -3,6 +3,7 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
 import Message from 'primevue/message'
+import RefreshButton from '../RefreshButton.vue'
 import StatusGlyph from '../StatusGlyph.vue'
 import { options, session, errorText } from '../../api'
 import { randomId } from '../../random-id'
@@ -230,7 +231,7 @@ onScopeDispose(() => {
   <section v-if="modes.length || captures.length" class="panel performance-capture">
     <div class="actions between">
       <h3>Performance</h3>
-      <Button label="Refresh" severity="secondary" text @click="refresh" />
+      <RefreshButton label="Refresh performance" show-label @click="refresh" />
     </div>
     <p v-if="modes.length" class="muted">
       Captures have their own status and do not wake idle compute.

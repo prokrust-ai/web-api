@@ -504,6 +504,9 @@ test('completed and interrupted histories render in the same view, including ret
   await expect(page.getByRole('rowheader', { name: 'Validation', exact: true })).toBeVisible()
   await expect(page.getByText('Test evaluation not run for this trial.')).toBeVisible()
   await expect(page.getByRole('rowheader', { name: 'Test', exact: true })).toHaveCount(0)
+  const refresh = page.getByRole('button', { name: 'Refresh report', exact: true })
+  await expect(refresh).toHaveText('Refresh report')
+  await expect(refresh.locator('svg')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('completed-desktop.png'), fullPage: true })
 
   await page.getByLabel('Attempt', { exact: true }).selectOption('attempt-1')

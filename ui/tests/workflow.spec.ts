@@ -73,11 +73,11 @@ test('guided data → query → study → model → prediction with exact previe
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page).toHaveURL(/\/queries\/revenue-query\/definition\?queryUid=revenue-query-uid/)
   await page.screenshot({ path: 'test-results/query-desktop.png', fullPage: true })
-  await page.getByRole('button', { name: 'Configure training' }).click()
+  await page.getByRole('button', { name: 'New training', exact: true }).click()
   await expect(page).toHaveURL(
     /\/queries\/revenue-query\/runs\?queryUid=revenue-query-uid&create=1/,
   )
-  await expect(page.getByRole('heading', { name: 'Training', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'New training', exact: true })).toBeVisible()
   await page.getByLabel('Study name', { exact: true }).fill('revenue-study')
   await choose(page, 'Training graph input resource', 'commerce-snapshot')
   await expect(
@@ -147,8 +147,12 @@ test('guided data → query → study → model → prediction with exact previe
   await expect(
     page.getByText('Validation-only selection. Test data was not evaluated.'),
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Create predictions' }).click()
+  await page.getByRole('button', { name: 'New prediction', exact: true }).click()
   await expect(page).toHaveURL(/\/queries\/revenue-query\/predictions\?queryUid=revenue-query-uid/)
+  const predictionParams = new URL(page.url()).searchParams
+  expect(predictionParams.get('create')).toBe('1')
+  expect(predictionParams.get('model')).toBe('revenue-study-model')
+  expect(predictionParams.get('modelUid')).toBe('revenue-study-model-uid')
   await page.getByLabel('Name', { exact: true }).fill('revenue-batch')
   await expect(
     page.getByRole('combobox', { name: 'Model input resource', exact: true }),
@@ -226,12 +230,16 @@ test('permission errors, diagnostics, pagination, cancellation and token isolati
   await page.getByRole('button', { name: 'Review query' }).click()
   await page.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(page.getByText(/PQL_SYNTAX: Expected PREDICT/)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Configure training' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'New training', exact: true })).toBeDisabled()
   const update = mock.calls.find((c) => c.method === 'UpdatePredictionQuery')!.body
   expect(update.uid).toBe('existing-query-uid')
   expect(update.resourceVersion).toBe('1')
   await page
     .getByRole('navigation', { name: 'Query navigation' })
+    .getByRole('link', { name: 'Training', exact: true })
+    .click()
+  await page
+    .getByRole('region', { name: 'Training history' })
     .getByRole('link', { name: /^existing-run/ })
     .click()
   await page.getByRole('link', { name: 'Live logs', exact: true }).click()
@@ -275,6 +283,18 @@ test('narrow screens remain navigable and stale readiness is blocked', async ({ 
   await page.goto('/ui/')
   await page.screenshot({ path: 'test-results/connect-mobile.png', fullPage: true })
   await signIn(page)
+  const menu = page.getByRole('button', { name: 'Menu', exact: true })
+  await expect(page.getByRole('group', { name: 'Data resources' })).toBeHidden()
+  await menu.click()
+  const collections = page.getByRole('navigation', { name: 'Data navigation' })
+  await expect(collections.getByRole('link', { name: 'Tables' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await collections.getByRole('link', { name: 'Connections' }).click()
+  await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible()
+  await expect(collections).toBeHidden()
+  await menu.click()
   await page.getByRole('link', { name: 'Queries', exact: true }).click()
   await page.getByRole('button', { name: 'New query', exact: true }).click()
   await page.getByRole('combobox', { name: 'Graph definition' }).click()
@@ -286,10 +306,16 @@ test('narrow screens remain navigable and stale readiness is blocked', async ({ 
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await page.screenshot({ path: 'test-results/query-mobile.png', fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await menu.click()
   await page.getByRole('link', { name: 'Queries', exact: true }).click()
   await page.getByRole('button', { name: 'existing-query', exact: true }).click()
-  await page.getByRole('button', { name: 'History', exact: true }).click()
-  await page.getByRole('link', { name: 'Predictions', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'existing-run', exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Query navigation' })).toBeHidden()
+  await menu.click()
+  await page
+    .getByRole('navigation', { name: 'Query navigation' })
+    .getByRole('link', { name: 'Predictions', exact: true })
+    .click()
   await expect(page.getByRole('heading', { name: 'Predictions', exact: true })).toBeVisible()
 })
 
