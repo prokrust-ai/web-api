@@ -721,9 +721,15 @@ function changeAttempt(event: Event) {
 }
 .axis-options input {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
   opacity: 0;
+  cursor: pointer;
+}
+.axis-options input:disabled {
+  cursor: default;
 }
 .axis-options span {
   display: block;
@@ -731,7 +737,7 @@ function changeAttempt(event: Event) {
   border-radius: 4px;
   padding: 0.28rem 0.48rem;
   text-align: center;
-  cursor: pointer;
+  pointer-events: none;
 }
 .axis-options input:checked + span {
   color: var(--color-primary);
@@ -742,9 +748,6 @@ function changeAttempt(event: Event) {
 .axis-options input:focus-visible + span {
   outline: 2px solid var(--color-primary);
   outline-offset: -1px;
-}
-.axis-options input:disabled + span {
-  cursor: default;
 }
 .axis-options input:disabled:not(:checked) + span {
   opacity: 0.55;
