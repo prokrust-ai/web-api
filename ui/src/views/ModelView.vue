@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch, onScopeDispose } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Button from 'primevue/button'
 import Message from 'primevue/message'
 import ResourceList from '../components/ResourceList.vue'
+import QueryCreateButton from '../components/QueryCreateButton.vue'
 import ResourceDetail from '../components/ResourceDetail.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { resourceApi, options, session, errorText } from '../api'
@@ -116,21 +116,15 @@ function choose(r: Resource) {
 function close() {
   void router.push(queryListLocation('models', context))
 }
-function createPredictions() {
+function createPrediction() {
   if (!selected.value || !ready(selected.value)) return
   session.model = selected.value.name
-  router.push(
-    context
-      ? context.location('predictions', {
-          create: '1',
-          model: selected.value.name,
-          modelUid: selected.value.uid,
-        })
-      : queryListLocation('predictions', undefined, {
-          create: '1',
-          model: selected.value.name,
-          modelUid: selected.value.uid,
-        }),
+  void router.push(
+    queryListLocation('predictions', context, {
+      create: '1',
+      model: selected.value.name,
+      modelUid: selected.value.uid,
+    }),
   )
 }
 </script>
@@ -146,23 +140,21 @@ function createPredictions() {
     <ResourceList kind="Model" title="Published models" @select="choose" />
   </template>
   <template v-else>
-    <div class="actions between model-toolbar">
+    <div :class="{ 'actions between model-toolbar': !context }">
       <RouterLink
+        v-if="!context"
         :to="queryListLocation('models', context)"
         class="back-link model-link"
         aria-label="Back to models"
       >
         <UiIcon name="back" /> Models
       </RouterLink>
-      <Button
+      <QueryCreateButton
         v-if="selected && !diagnostics"
-        label="Create predictions"
-        icon-pos="right"
+        label="New prediction"
         :disabled="!ready(selected)"
-        @click="createPredictions"
-      >
-        <template #icon><UiIcon name="arrow" /></template>
-      </Button>
+        @click="createPrediction"
+      />
     </div>
     <Message v-if="error" severity="error" role="alert">{{ error }}</Message>
     <div
@@ -173,7 +165,7 @@ function createPredictions() {
         :key="selected.uid"
         kind="Model"
         :resource="selected"
-        training-navigation
+        result-navigation
         :retained-model="retained"
         @updated="selected = $event"
         @close="close"

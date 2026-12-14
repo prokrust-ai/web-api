@@ -7,17 +7,25 @@ import type {
 } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { training, session, options, errorText } from './api'
 import { coordinate, phaseIsTerminal } from './training-diagnostics'
-import { compatible, studyAxes, studyMetrics, type StudyTrial } from './study-comparison'
+import {
+  compatible,
+  studyAxes,
+  studyMetrics,
+  validationDescriptors,
+  validationScores,
+  type StudyTrial,
+} from './study-comparison'
 
 type History = {
   summary?: TrainingDiagnosticsSummaryResponse
   series?: TrainingMetricSeriesResponse
+  validation?: ReturnType<typeof validationScores>
   metric?: string
   axis?: string
   error?: string
 }
 
-// Summary and series share two artifact slots. Even a large study never
+// Summaries, series and reports share two artifact slots. Even a large study never
 // submits more than two simultaneous reads or fetches full JSONL histories.
 async function readPairs<T>(items: T[], signal: AbortSignal, read: (item: T) => Promise<void>) {
   let index = 0
@@ -38,6 +46,41 @@ export function useStudyComparison(
     [...histories.value.values()].flatMap(({ summary }) => (summary ? [summary] : [])),
   )
   const metrics = computed(() => studyMetrics(summaries.value, String(study.value.spec?.objective)))
+  const completed = computed(() =>
+    trials.value.flatMap((t) => (t.run && t.phase === 'Succeeded' ? [t.run] : [])),
+  )
+  const descriptors = computed(() =>
+    validationDescriptors(
+      completed.value.flatMap(({ uid }) => histories.value.get(uid)?.summary ?? []),
+      String(study.value.spec?.objective),
+    ),
+  )
+  const validationMetrics = computed(() =>
+    descriptors.value.flatMap((item) => {
+      const scores = new Map<string, number>()
+      for (const { uid } of completed.value) {
+        const history = histories.value.get(uid)
+        const score = history?.validation?.scores.get(item.key)
+        if (score !== undefined && history?.summary && compatible(history.summary, item))
+          scores.set(uid, score)
+      }
+      if (scores.size < 2) return []
+      // Some trainers also write their ranking objective into the generic secondary slot.
+      if (
+        item.key === 'final/validation/secondary' &&
+        trials.value.every((t) => !scores.has(t.id) || scores.get(t.id) === t.score)
+      )
+        return []
+      return [
+        {
+          key: item.key,
+          label: item.label || item.key,
+          maximize: item.direction.toLowerCase() === 'maximize',
+          scores,
+        },
+      ]
+    }),
+  )
   const metric = computed(
     () => metrics.value.find((m) => m.key === route.query.metric) ?? metrics.value[0],
   )
@@ -79,6 +122,10 @@ export function useStudyComparison(
       async function load() {
         busy.value = true
         const next = new Map<string, History>()
+        // Keep trial order stable when equally common metric definitions tie.
+        const publish = () => {
+          histories.value = new Map(tasks.map(({ uid }) => [uid, next.get(uid)!]))
+        }
         await readPairs(tasks, signal, async (scope) => {
           const previous = histories.value.get(scope.uid)
           if (previous?.summary?.availability === 'Sealed') {
@@ -97,6 +144,10 @@ export function useStudyComparison(
               throw new Error('Trial history changed during the read.')
             next.set(scope.uid, {
               summary,
+              validation:
+                previous?.summary?.finalReportDigest === summary.finalReportDigest
+                  ? previous?.validation
+                  : undefined,
               ...(previous?.summary?.attemptUid === summary.attemptUid
                 ? { metric: previous.metric, axis: previous.axis, series: previous.series }
                 : {}),
@@ -106,7 +157,7 @@ export function useStudyComparison(
           }
         })
         if (signal.aborted) return
-        histories.value = new Map(tasks.map(({ uid }) => [uid, next.get(uid)!]))
+        publish()
         const selected = metric.value,
           x = axis.value
         if (selected && x)
@@ -142,17 +193,44 @@ export function useStudyComparison(
               )
                 throw new Error('Trial history changed during the read.')
               next.set(scope.uid, {
-                summary: current,
+                ...history,
                 metric: selected.key,
                 axis: x,
                 series: response,
               })
             } catch (cause) {
-              next.set(scope.uid, { summary: current, error: errorText(cause) })
+              next.set(scope.uid, { ...history, series: undefined, error: errorText(cause) })
             }
           })
         if (signal.aborted) return
-        histories.value = new Map(tasks.map(({ uid }) => [uid, next.get(uid)!]))
+        publish()
+        if (completed.value.length) {
+          await readPairs(completed.value, signal, async ({ uid, name }) => {
+            const history = next.get(uid)!
+            const summary = history.summary
+            if (
+              history.validation ||
+              !summary?.finalReportDigest ||
+              !(
+                descriptors.value.some((item) => compatible(summary, item)) ||
+                summary.descriptors.some((m) => m.key === 'final/validation/ndcg_at_k')
+              )
+            )
+              return
+            try {
+              const report = await training.getTrainingRunReport(
+                { namespace, uid, name },
+                callOptions(),
+              )
+              next.set(uid, { ...history, validation: validationScores(summary, report) })
+            } catch {
+              // A missing optional report must not erase a trial's score or curve.
+              next.set(uid, { ...history, validation: { scores: new Map(), ranking: undefined } })
+            }
+          })
+          if (signal.aborted) return
+          publish()
+        }
         busy.value = false
         attempts++
         const active = !phaseIsTerminal(String(study.value.status?.phase))
@@ -185,7 +263,12 @@ export function useStudyComparison(
       function status() {
         if (!trial.run) return trial.phase === 'Planned' ? '' : 'Missing run identity'
         if (history?.error) return history.error
-        if (!current) return 'Loading…'
+        if (!current) return trial.score === undefined ? 'Loading…' : ''
+        if (
+          trial.score !== undefined &&
+          ['NotRecorded', 'Disabled', 'Unsupported'].includes(current.availability)
+        )
+          return ''
         if (current.availability === 'Pending') return 'Waiting for metrics'
         if (current.availability === 'NotRecorded') return 'No history recorded'
         if (current.availability === 'Disabled') return 'Recording disabled'
@@ -194,19 +277,53 @@ export function useStudyComparison(
           return 'History unavailable'
         if (!selected || !compatible(current, selected)) return 'No matching metric'
         if (!x || !current.axes.includes(x)) return 'Axis unavailable'
-        if (!series && busy.value) return 'Loading…'
+        if (!series && busy.value) return trial.score === undefined ? 'Loading…' : ''
         const partial =
           current.availability === 'Partial' || current.incomplete || series?.gaps.length
         return [
-          !plotted ? 'No recorded values' : '',
+          !plotted && trial.score === undefined ? 'No recorded values' : '',
           partial ? 'Partial history' : '',
           series?.hasMore ? 'Truncated' : series?.downsampled ? 'Downsampled' : '',
         ]
           .filter(Boolean)
           .join(' · ')
       }
-      return { trial, points, gaps: series?.gaps ?? [], plotted, status: status() }
+      return {
+        trial,
+        points,
+        gaps: series?.gaps ?? [],
+        plotted,
+        status: status(),
+        ranking: history?.validation?.ranking,
+      }
     }),
   )
-  return { metrics, metric, axes, axis, rows, busy, refresh: () => manual.value++ }
+  function refresh() {
+    for (const history of histories.value.values())
+      if (!history.validation?.scores.size) history.validation = undefined
+    manual.value++
+  }
+  function rankingK(key: string) {
+    const ks = new Set(
+      summaries.value.flatMap((s) =>
+        s.descriptors
+          .filter((m) => m.key === 'final/' + key && m.parameters.k)
+          .map((m) => m.parameters.k),
+      ),
+    )
+    return ks.size === 1 ? [...ks][0] : ks.size === 0 ? undefined : 'K'
+  }
+  const iterative = computed(() => summaries.value.some((s) => Number(s.completedEpochs) > 0))
+  return {
+    metrics,
+    metric,
+    axes,
+    axis,
+    rows,
+    busy,
+    refresh,
+    validationMetrics,
+    iterative,
+    rankingK,
+  }
 }

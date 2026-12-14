@@ -2,10 +2,23 @@
 import { fieldHelp } from './field-help'
 import FieldHelp from './components/FieldHelp.vue'
 import UiIcon from './components/UiIcon.vue'
+import SessionControls from './components/SessionControls.vue'
+import { sectionMenuKey } from './components/SectionNavigation.vue'
+import Drawer from 'primevue/drawer'
 import Select from 'primevue/select'
 
-import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+  watchEffect,
+} from 'vue'
+import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import RefreshButton from './components/RefreshButton.vue'
 import InputText from 'primevue/inputtext'
@@ -24,6 +37,28 @@ import { queryWorkspaceLocation } from './query-resource-navigation'
 import { hasContextDraft } from './context-drafts'
 const router = useRouter()
 const route = useRoute()
+const phone = window.matchMedia('(max-width: 700px)')
+const mobile = ref(phone.matches)
+const menuOpen = ref(false)
+const menuButton = ref<HTMLButtonElement>()
+const menuSections = shallowRef<HTMLElement>()
+provide(sectionMenuKey, { mobile, target: menuSections })
+
+function resizeMenu() {
+  menuOpen.value = false
+  mobile.value = phone.matches
+}
+// A rejected draft confirmation must leave the same controls available.
+const stopNavigation = router.afterEach((_to, _from, failure) => {
+  if (!failure || isNavigationFailure(failure, NavigationFailureType.duplicated))
+    menuOpen.value = false
+})
+function pickerEscape(event: KeyboardEvent) {
+  // The Select consumes Escape even when its listbox is closed.
+  if ((event.target as HTMLElement).getAttribute('aria-expanded') === 'false')
+    menuOpen.value = false
+}
+
 const namespace = ref(''),
   token = ref(''),
   error = ref('')
@@ -35,13 +70,18 @@ const navigation = [
 ] as const
 const inQueries = computed(() => /^\/(queries|train|model|predict)(?:\/|$)/.test(route.path))
 const activeQueryUid = computed(() => (route.params.queryName ? route.query.queryUid : undefined))
-const queriesExpanded = ref(inQueries.value)
-watch([inQueries, () => route.params.queryName], () => {
-  queriesExpanded.value = inQueries.value
-})
+const queriesExpanded = ref(false)
+watch(
+  [mobile, inQueries, () => route.params.queryName],
+  () => {
+    queriesExpanded.value = inQueries.value && !mobile.value
+  },
+  { immediate: true },
+)
 watch(
   () => session.epoch,
   () => {
+    menuOpen.value = false
     // The Queries index supplies its first page directly.
     if (session.token && route.path !== '/queries') void refreshRecentQueries()
   },
@@ -100,6 +140,7 @@ const groupedContexts = computed(() =>
   [...workspaceLabels.value]
     .sort((a, b) => a[1].localeCompare(b[1]))
     .map(([namespace, label]) => ({
+      namespace,
       label,
       entries: session.contexts
         .filter((context) => context.namespace === namespace)
@@ -167,9 +208,12 @@ function revalidateAccess() {
 }
 onMounted(() => {
   void initialize()
+  phone.addEventListener('change', resizeMenu)
   window.addEventListener('focus', revalidateAccess)
 })
 onUnmounted(() => {
+  stopNavigation()
+  phone.removeEventListener('change', resizeMenu)
   window.removeEventListener('focus', revalidateAccess)
 })
 async function changeContext(id: string) {
@@ -249,6 +293,20 @@ async function signOut() {
 <template>
   <a class="skip" href="#main" @click.prevent="focusMain">Skip to content</a>
   <header class="app-header">
+    <button
+      v-if="mobile && !restoring && (session.identity || session.token)"
+      ref="menuButton"
+      type="button"
+      class="menu-trigger"
+      aria-label="Menu"
+      aria-haspopup="dialog"
+      :aria-expanded="menuOpen"
+      :aria-controls="menuOpen ? 'workspace-menu' : undefined"
+      :disabled="switching"
+      @click="menuOpen = true"
+    >
+      <UiIcon name="menu" :size="23" />
+    </button>
     <div class="header-workspace">
       <RouterLink to="/data" class="brand" aria-label="Prokrust home">
         <img :src="`${assetBase}brand/prokrust-symbol-color.png`" alt="" />
@@ -257,41 +315,14 @@ async function signOut() {
         workspaceName
       }}</strong>
     </div>
-    <div class="session">
-      <template v-if="session.identity">
-        <details class="session-identity">
-          <summary :title="session.identity.email || 'Email unavailable'">
-            {{ session.identity.email || 'Email unavailable' }}
-          </summary>
-          <div class="panel identity-panel">
-            <strong>Groups ({{ session.identity.groups.length }})</strong>
-            <ul v-if="session.identity.groups.length" aria-label="Groups" tabindex="0">
-              <li v-for="group in session.identity.groups" :key="group">{{ group }}</li>
-            </ul>
-            <p v-else class="muted">No groups supplied by the sign-in provider.</p>
-          </div>
-        </details>
-      </template>
-      <template v-else-if="session.token">
-        <small v-if="!session.cookieSession" class="muted">Sign-in resets on reload</small>
-        <span class="namespace" :title="session.namespace">{{ session.namespace }}</span><span
-          class="muted"
-          >Kubernetes session</span
-        >
-      </template>
-      <Button
-        v-if="session.identity || session.token"
-        :label="session.identity ? 'Sign out' : 'Disconnect'"
-        severity="secondary"
-        text
-        size="small"
-        @click="signOut"
-      />
-    </div>
+    <SessionControls v-if="!mobile" @sign-out="signOut" />
   </header>
-  <Message v-if="(session.token || session.identity) && error" severity="error" role="alert">{{
-    error
-  }}</Message>
+  <Message
+    v-if="(session.token || session.identity) && error && !menuOpen"
+    severity="error"
+    role="alert"
+    >{{ error }}</Message
+  >
   <main v-if="restoring" id="main" tabindex="-1" class="connect-page" aria-busy="true">
     Restoring workspace…
   </main>
@@ -391,10 +422,36 @@ async function signOut() {
     </section>
   </main>
   <div v-else class="app-layout">
-    <aside class="app-sidebar">
+    <component
+      :is="mobile ? Drawer : 'aside'"
+      class="app-sidebar"
+      v-bind="
+        mobile
+          ? {
+              id: 'workspace-menu',
+              'aria-label': 'Workspace menu',
+              header: 'Menu',
+              visible: menuOpen,
+              blockScroll: true,
+              closeButtonProps: {
+                'aria-label': 'Close menu',
+                text: true,
+                rounded: true,
+                severity: 'secondary',
+              },
+            }
+          : {}
+      "
+      @update:visible="menuOpen = $event"
+      @after-hide="menuButton?.focus({ preventScroll: true })"
+    >
       <div class="sidebar-content">
         <span v-if="session.contexts.length || session.token" class="nav-eyebrow">Workspace</span>
-        <div v-if="session.identity && session.contexts.length" class="context-picker">
+        <div
+          v-if="session.identity && session.contexts.length"
+          class="context-picker"
+          @keydown.esc.capture="pickerEscape"
+        >
           <Select
             input-id="workspace-context"
             aria-label="Namespace / ServiceAccount"
@@ -404,7 +461,7 @@ async function signOut() {
             option-group-children="entries"
             option-value="id"
             option-label="label"
-            placeholder="Choose workspace context"
+            placeholder="Select…"
             panel-class="workspace-context-options"
             :disabled="switching || !session.contexts.length"
             @update:model-value="changeContext"
@@ -436,6 +493,7 @@ async function signOut() {
             </template>
           </Select>
         </div>
+        <div v-if="mobile" ref="menuSections"></div>
         <nav
           v-if="session.contextId || session.token"
           class="workspace-navigation"
@@ -514,7 +572,7 @@ async function signOut() {
             </template>
           </div>
         </nav>
-        <template v-else>
+        <template v-else-if="!mobile || !route.meta.settings">
           <span id="system-menu-title" class="nav-eyebrow system-eyebrow">System</span>
           <nav
             class="workspace-navigation"
@@ -530,27 +588,54 @@ async function signOut() {
             <RouterLink to="/settings/browser"><UiIcon name="browser" />Browser</RouterLink>
           </nav>
         </template>
-        <a class="sidebar-docs" href="https://docs.prokrust.ai"
-          ><UiIcon name="book" />Documentation</a
-        >
+        <div class="sidebar-footer">
+          <a class="sidebar-docs" href="https://docs.prokrust.ai">
+            <UiIcon name="book" />Documentation
+          </a>
+        </div>
+        <template v-if="mobile">
+          <Message v-if="error" severity="error" role="alert">{{ error }}</Message>
+          <SessionControls @sign-out="signOut" />
+        </template>
       </div>
-    </aside>
+    </component>
     <main
       v-if="session.identity && !session.contextId && !route.meta.settings"
       id="main"
       tabindex="-1"
       class="workspace"
     >
-      <h1>
-        {{ session.contexts.length ? 'Choose a workspace context' : 'No workspaces available' }}
-      </h1>
-      <Message v-if="session.accessNotice" severity="warn" role="status">{{
-        session.accessNotice
-      }}</Message>
-      <p v-if="session.contexts.length">
-        Select a namespace and ServiceAccount in the workspace menu to continue.
-      </p>
-      <RefreshButton label="Refresh access" outlined @click="reloadAccess" />
+      <div class="workspace-choices">
+        <h1>{{ session.contexts.length ? 'Choose a workspace' : 'No workspaces available' }}</h1>
+        <Message v-if="session.accessNotice" severity="warn" role="status">{{
+          session.accessNotice
+        }}</Message>
+        <p v-if="session.contexts.length" class="muted">Select a role to open its workspace.</p>
+        <section
+          v-for="group in groupedContexts"
+          :key="group.namespace"
+          :aria-label="group.label"
+          class="workspace-choice"
+        >
+          <h2>{{ group.label }}</h2>
+          <button
+            v-for="entry in group.entries"
+            :key="entry.id"
+            type="button"
+            :disabled="switching"
+            @click="changeContext(entry.id)"
+          >
+            <span>
+              <strong>{{ entry.display_name || entry.service_account }}</strong>
+              <small v-if="entry.display_name && entry.display_name !== entry.service_account">{{
+                entry.service_account
+              }}</small>
+            </span>
+            <span>Open</span>
+          </button>
+        </section>
+        <RefreshButton label="Refresh access" show-label @click="reloadAccess" />
+      </div>
     </main>
     <main
       v-else
@@ -584,5 +669,49 @@ async function signOut() {
   display: grid;
   gap: 12px;
   min-width: 0;
+}
+.workspace-choices {
+  max-width: 580px;
+  margin: 2vh auto 0;
+  overflow-wrap: anywhere;
+}
+.workspace-choices h1 {
+  font-size: clamp(22px, 4vw, 28px);
+}
+.workspace-choice {
+  margin: 24px 0 14px;
+}
+.workspace-choice h2 {
+  font-size: 17px;
+}
+.workspace-choice button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  margin: 6px 0;
+  padding: 10px 14px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.workspace-choice button:is(:hover, :focus-visible) {
+  border-color: var(--color-primary);
+  background: var(--color-subtle);
+}
+.workspace-choice small {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-muted);
+}
+.workspace-choice button > span:last-child {
+  flex: none;
+  color: var(--color-primary);
+  font-weight: 600;
 }
 </style>

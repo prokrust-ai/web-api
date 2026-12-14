@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 
-defineProps<{ label: string }>()
+defineProps<{ label: string; showLabel?: boolean }>()
 </script>
 
 <template>
-  <Button class="refresh-button" :aria-label="label" :title="label">
+  <Button
+    v-if="showLabel"
+    class="refresh-button"
+    :label="label"
+    text
+    severity="secondary"
+    size="small"
+  >
+    <template v-if="$attrs.loading" #default>{{ label }}…</template>
+  </Button>
+  <Button v-else class="refresh-button" :aria-label="label" :title="label">
     <template #icon>
       <svg
         aria-hidden="true"

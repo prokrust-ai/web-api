@@ -50,8 +50,8 @@ for (const width of [1440, 390]) {
     }))
     api.records.Graph = [resource('thelook-ecommerce', { tables, relations })]
     await signIn(page)
-    await page.getByRole('button', { name: 'Graphs', exact: true }).click()
     if (width === 1440) {
+      await page.getByRole('button', { name: 'Graphs', exact: true }).click()
       await page.getByRole('button', { name: 'Create Graph', exact: true }).click()
       await page.getByLabel('Graph name', { exact: true }).fill('thelook-review-draft')
       const picker = page.getByRole('combobox', { name: 'Tables in this graph', exact: true })
@@ -76,7 +76,11 @@ for (const width of [1440, 390]) {
         }
         await page.getByRole('button', { name: 'Add link', exact: true }).click()
       }
-    } else await page.getByRole('button', { name: 'thelook-ecommerce', exact: true }).click()
+    } else {
+      await page.getByRole('button', { name: 'Menu', exact: true }).click()
+      await page.getByRole('link', { name: 'Graphs', exact: true }).click()
+      await page.getByRole('button', { name: 'thelook-ecommerce', exact: true }).click()
+    }
     await page.getByRole('button', { name: 'Review graph', exact: true }).click()
     const review = page.getByRole('region', { name: 'Graph definition review', exact: true })
     await expect(

@@ -50,10 +50,11 @@ import { queryHistory, trialStudy } from '../query-history'
 import { resourceTitle } from '../resource-title'
 import QueryHistoryItems from '../components/QueryHistoryItems.vue'
 import ResourceList from '../components/ResourceList.vue'
+import QueryCreateButton from '../components/QueryCreateButton.vue'
 import ResourceDetail from '../components/ResourceDetail.vue'
 import ReviewCreate from '../components/ReviewCreate.vue'
 import { session, resourceApi, options, errorText, workspaceDraftScope } from '../api'
-import { field, object, text } from '../resources'
+import { field, object, ready, text } from '../resources'
 import {
   validName,
   defaultResourceBudget,
@@ -575,17 +576,25 @@ onBeforeRouteUpdate((to) => {
 })
 </script>
 <template>
+  <QueryCreateButton
+    v-if="context && !formVisible"
+    label="New training"
+    :disabled="!ready(context.query.value)"
+    @click="createTraining"
+  />
   <div v-if="!runDetail" class="page-heading">
     <div>
       <h1 v-if="!context">Train, compare, understand</h1>
-      <h2 v-else>Training</h2>
+      <h2 v-else>{{ formVisible ? 'New training' : 'Training' }}</h2>
     </div>
     <Button v-if="!context && !formVisible" label="New training" @click="createTraining" />
   </div>
   <Message v-if="error && !formVisible" severity="error">{{ error }}</Message>
-  <RouterLink v-if="comparison" class="back-link" :to="comparison.location"
-    >← All trials in {{ comparison.label }}</RouterLink
-  >
+  <Teleport v-if="comparison" to="#query-result-actions" :disabled="!context?.compact.value">
+    <RouterLink class="back-link" :to="comparison.location"
+      >{{ context?.compact.value ? '' : '← ' }}All trials in {{ comparison.label }}</RouterLink
+    >
+  </Teleport>
   <RouterLink
     v-else-if="runDetail && !context"
     :to="queryListLocation('runs', context)"
@@ -1181,7 +1190,7 @@ onBeforeRouteUpdate((to) => {
         :key="selected.uid"
         :kind="selectedKind"
         :resource="selected"
-        :training-navigation="runDetail"
+        :result-navigation="runDetail"
         @updated="selected = $event"
         @close="close"
       />
@@ -1191,7 +1200,7 @@ onBeforeRouteUpdate((to) => {
       class="panel"
       aria-label="Training history"
     >
-      <QueryHistoryItems :items="trainingItems" expanded />
+      <QueryHistoryItems :items="trainingItems" />
       <p v-if="!trainingItems.length" role="status" class="muted">
         {{ context.loading.value ? 'Loading training…' : 'No runs or studies for this query yet.' }}
       </p>

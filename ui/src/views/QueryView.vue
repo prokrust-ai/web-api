@@ -11,6 +11,7 @@ import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import Message from 'primevue/message'
 import ResourcePicker from '../components/ResourcePicker.vue'
+import QueryCreateButton from '../components/QueryCreateButton.vue'
 import ResourceDetail from '../components/ResourceDetail.vue'
 import ReviewCreate from '../components/ReviewCreate.vue'
 import UiIcon from '../components/UiIcon.vue'
@@ -66,16 +67,9 @@ function save() {
   }
 }
 function configureTraining() {
-  if (!selected.value || !ready(selected.value) || dirty.value) return
+  if (!context || !selected.value || !ready(selected.value) || dirty.value) return
   session.query = selected.value.name
-  void router.push(
-    context
-      ? context.location('runs', { create: '1' })
-      : {
-          path: `/queries/${encodeURIComponent(selected.value.name)}/runs`,
-          query: { queryUid: selected.value.uid, create: '1' },
-        },
-  )
+  void router.push(context.location('runs', { create: '1' }))
 }
 const hasDraft = () =>
   review.value || (dirty.value && !!(selected.value || name.value || graphName.value || pql.value))
@@ -210,27 +204,15 @@ function updated(resource: Resource) {
           </template>
         </template>
       </section>
-      <section
-        class="panel definition-context definition-training"
-        aria-labelledby="query-training-heading"
-      >
-        <h2 id="query-training-heading"><UiIcon name="activity" /> Training</h2>
-        <p>
-          {{
-            selected && ready(selected) && !dirty
-              ? 'Select or prepare compatible snapshot data for this query.'
-              : 'Save the query and wait for its current generation to become ready.'
-          }}
-        </p>
-        <Button
-          label="Configure training"
-          icon-pos="right"
-          :disabled="!selected || !ready(selected) || dirty"
-          @click="configureTraining"
-        >
-          <template #icon><UiIcon name="arrow" /></template>
-        </Button>
-      </section>
+      <QueryCreateButton
+        v-if="context"
+        label="New training"
+        :disabled="!ready(selected) || dirty"
+        @click="configureTraining"
+      />
+      <p v-if="context && (dirty || !ready(selected))" class="muted">
+        Save the query and wait for its current generation to become ready before training.
+      </p>
     </aside>
   </div>
   <ReviewCreate
@@ -313,9 +295,6 @@ function updated(resource: Resource) {
 }
 .definition-footer :deep(.p-button) {
   margin-inline-start: auto;
-}
-.definition-training :deep(.p-button) {
-  margin-top: 0.8rem;
 }
 .definition-form :deep(.pql) {
   line-height: 1.6;
