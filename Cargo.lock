@@ -3543,8 +3543,8 @@ dependencies = [
 
 [[package]]
 name = "prokrust-connector-proto"
-version = "0.3.0-rc.2"
-source = "git+https://github.com/prokrust-ai/connector-sdk?rev=603a8ba15a58939c3e547036730da0e98aaff34e#603a8ba15a58939c3e547036730da0e98aaff34e"
+version = "0.4.1"
+source = "git+https://github.com/prokrust-ai/connector-proto?rev=d6b56aba4cb6187ff159564fc71878e5e1a2f6a9#d6b56aba4cb6187ff159564fc71878e5e1a2f6a9"
 dependencies = [
  "hex",
  "prokrust_connector_anthropics_buffa",
@@ -3645,9 +3645,9 @@ dependencies = [
 
 [[package]]
 name = "prokrust_connector_anthropics_buffa"
-version = "0.9.1-20261212222051-ba9a101fc8cd.1"
+version = "0.9.1-20261212230542-d6857cb54003.1"
 source = "sparse+https://buf.build/gen/cargo/public/"
-checksum = "78dbe4d3c94b284ed3a0c7d0a8876600a84583aa66712de27e026acc00d271c9"
+checksum = "6c3496d189df0ebcdca3ce735cfe14839b058258d583b067931228ca5b9d4510"
 dependencies = [
  "buffa",
  "buffa-descriptor",
@@ -3657,9 +3657,9 @@ dependencies = [
 
 [[package]]
 name = "prokrust_connector_connectrpc_rust"
-version = "0.9.0-20261212222051-ba9a101fc8cd.3"
+version = "0.9.0-20261212230542-d6857cb54003.3"
 source = "sparse+https://buf.build/gen/cargo/public/"
-checksum = "f677bac41b5291eb9ace9c3c8aae22dbb979b96f42c09cc421c3ffd2f2a347ae"
+checksum = "a89ca9e5d58648000042a486258ee1763e146d3117e6d0a830ab1839c9383266"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -3669,9 +3669,9 @@ dependencies = [
 
 [[package]]
 name = "prokrust_control_anthropics_buffa"
-version = "0.9.1-20261212222059-2ad9122f14d6.1"
+version = "0.9.1-00000000000000-92e6761fccc1.1"
 source = "sparse+https://buf.build/gen/cargo/public/"
-checksum = "50591cdff507a39a1072827995fae2dae836c9742ec23706eed665f07e9c76a5"
+checksum = "9ab002d417ff7a309567c6c606a66cbc609595b93abb0c53ee853fb77d91c080"
 dependencies = [
  "buffa",
  "buffa-descriptor",
@@ -3681,9 +3681,9 @@ dependencies = [
 
 [[package]]
 name = "prokrust_control_connectrpc_rust"
-version = "0.9.0-20261212222059-2ad9122f14d6.3"
+version = "0.9.0-00000000000000-92e6761fccc1.3"
 source = "sparse+https://buf.build/gen/cargo/public/"
-checksum = "36abce28bf8ee382cceff395885c6b3e198adbd613ad6e93b4a91df7ec2532de"
+checksum = "876cb2c3c6183e2376360ea4c78124402beb519730b553ad8c5d8425ba935175"
 dependencies = [
  "buffa",
  "buffa-types",

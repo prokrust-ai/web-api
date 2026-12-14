@@ -8,10 +8,16 @@ import StatusGlyph from '../components/StatusGlyph.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { errorText, options, resourceApi, session, type Kind } from '../api'
 import { Code, ConnectError } from '@connectrpc/connect'
-import { queryContextKey, queryKinds } from '../query-context'
+import { queryContextKey, queryKinds, type QueryContext } from '../query-context'
 import { forgetQuery } from '../recent-queries'
 import { queryResources } from '../query-lineage'
-import { phase, text } from '../resources'
+import QueryHistoryItems from '../components/QueryHistoryItems.vue'
+import ResourceTitleEdit from '../components/ResourceTitleEdit.vue'
+import RefreshButton from '../components/RefreshButton.vue'
+import { resourceTitle } from '../resource-title'
+import { queryHistory, queryLanding } from '../query-history'
+import { queryDefinitionLocation, queryResourceLocation } from '../query-resource-navigation'
+import { phase, ready } from '../resources'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const route = useRoute(),
   router = useRouter()
@@ -20,14 +26,6 @@ const query = ref<Resource>(),
   error = ref('')
 const resources = ref<Partial<Record<Kind, Resource[]>>>({})
 const errors = ref<Partial<Record<Kind, string>>>({})
-const tabs = ['Definition', 'Runs', 'Models', 'Predictions'] as const
-const activeTab = computed(() =>
-  tabs.find((tab) => {
-    const path = location(tab.toLowerCase()).path
-    return route.path === path || route.path.startsWith(`${path}/`)
-  }),
-)
-const statement = computed(() => text(query.value?.spec?.pql).trim())
 const queryPhase = computed(() => (query.value ? phase(query.value) : ''))
 const rows = computed(() =>
   query.value
@@ -93,7 +91,7 @@ async function refresh() {
     })
   return pending
 }
-provide(queryContextKey, {
+const context: QueryContext = {
   query,
   rows,
   errors,
@@ -101,9 +99,71 @@ provide(queryContextKey, {
   refresh,
   location,
   update: (r) => {
-    query.value = r
+    if (query.value?.uid === r.uid && query.value.namespace === r.namespace) query.value = r
   },
+  updateResource: (kind, r) => {
+    const list = resources.value[kind]
+    const index = list?.findIndex((row) => row.uid === r.uid && row.namespace === r.namespace)
+    if (list && index !== undefined && index >= 0) list[index] = r
+  },
+}
+provide(queryContextKey, context)
+const history = computed(() => queryHistory(rows.value))
+const small = window.matchMedia('(max-width: 960px)')
+const showHistory = ref(!small.matches)
+const resetHistory = () => {
+  showHistory.value = !small.matches
+}
+small.addEventListener('change', resetHistory)
+onScopeDispose(() => small.removeEventListener('change', resetHistory))
+watch(
+  () => route.fullPath,
+  () => {
+    if (small.matches) showHistory.value = false
+  },
+)
+const isLanding = computed(() => route.name === 'query-workspace')
+watch(
+  [isLanding, query, loading],
+  ([landing, current, busy]) => {
+    if (!landing || !current || busy || current.uid !== route.query.queryUid) return
+    const item = queryLanding(history.value)
+    const target =
+      item && !current.deletionTimestamp
+        ? queryResourceLocation(item.kind, item.resource, context)
+        : queryDefinitionLocation(current)
+    void router.replace({ ...target, hash: route.hash })
+  },
+  { flush: 'post' },
+)
+function isList(tab: string) {
+  return (
+    route.path === location(tab).path &&
+    !route.query.create &&
+    !route.query.run &&
+    !route.query.name
+  )
+}
+const activity = computed(() => {
+  // A nested trial has its own activity even when not listed in the rail.
+  const item = (['TrainingRun', 'TrainingStudy', 'PredictionRun', 'InferenceEndpoint'] as const)
+    .map((kind) => ({
+      kind,
+      resource: context.rows.value[kind]?.find((resource) => resource.uid === route.query.uid),
+    }))
+    .find((item) => item.resource)
+  if (!item?.resource) return '/activity'
+  return {
+    path: '/activity',
+    query: {
+      inspectKind: item.kind,
+      inspectName: item.resource.name,
+      inspectUid: item.resource.uid,
+      inspectNamespace: item.resource.namespace,
+    },
+  }
 })
+
 watch(
   [() => route.params.queryName, () => route.query.queryUid, () => session.epoch],
   async ([name, uid]) => {
@@ -152,133 +212,220 @@ watch(
 onScopeDispose(() => controller.abort())
 </script>
 <template>
-  <nav class="query-breadcrumb" aria-label="Breadcrumb">
-    <RouterLink to="/queries" aria-label="Back to all queries">Queries</RouterLink>
-    <template v-if="query && activeTab">
-      <span aria-hidden="true">/</span>
-      <span>{{ query.name }}</span>
-      <span aria-hidden="true">/</span>
-      <RouterLink
-        v-if="activeTab === 'Runs' && route.path !== location('runs').path"
-        :to="location('runs')"
-        aria-label="Back to training runs"
-        >Runs</RouterLink
+  <header class="workspace-bar">
+    <div class="workspace-title">
+      <RouterLink to="/queries" aria-label="Back to all queries">Queries</RouterLink>
+      <template v-if="query">
+        <span aria-hidden="true">/</span>
+        <h1 :title="query.name">{{ resourceTitle('PredictionQuery', query, rows) }}</h1>
+        <ResourceTitleEdit kind="PredictionQuery" :resource="query" @updated="context.update" />
+        <StatusGlyph
+          :value="queryPhase"
+          :severity="queryPhase === 'Ready' ? 'success' : 'secondary'"
+        />
+      </template>
+    </div>
+    <div v-if="query" class="workspace-actions">
+      <button
+        type="button"
+        class="history-toggle"
+        :aria-expanded="showHistory"
+        aria-controls="query-history"
+        @click="showHistory = !showHistory"
       >
-      <span v-else aria-current="page">{{ activeTab }}</span>
-    </template>
-  </nav>
-  <Message v-if="error" severity="error" role="alert">{{ error }}</Message>
-  <template v-else-if="query">
-    <div class="query-workspace-heading">
-      <div class="query-workspace-title">
-        <div class="query-name">
-          <h1>{{ query.name }}</h1>
-          <StatusGlyph
-            :value="queryPhase"
-            :severity="queryPhase === 'Ready' ? 'success' : 'secondary'"
-          />
-        </div>
-        <p v-if="statement" class="query-statement" :title="statement">{{ statement }}</p>
-      </div>
+        <UiIcon name="clock" /> History <UiIcon :name="showHistory ? 'down' : 'chevron'" />
+      </button>
+      <RouterLink :to="location('definition')"><UiIcon name="query" /> Definition</RouterLink>
+      <RouterLink :to="activity" aria-label="Open activity"
+        ><UiIcon name="activity" /> Activity</RouterLink
+      >
       <Button
-        v-if="activeTab === 'Runs' && route.query.create !== '1'"
+        v-if="
+          route.path !== location('definition').path &&
+          !(route.path === location('runs').path && route.query.create === '1')
+        "
         label="New training"
-        severity="secondary"
-        outlined
         size="small"
+        :disabled="!ready(query)"
         @click="router.push(location('runs', { create: '1' }))"
       >
         <template #icon><UiIcon name="plus" /></template>
       </Button>
     </div>
-    <nav class="query-tabs query-workspace-tabs" aria-label="Query navigation">
-      <RouterLink
-        v-for="tab in tabs"
-        :key="tab"
-        :to="location(tab.toLowerCase())"
-        :class="{ 'router-link-active': activeTab === tab }"
-        :aria-current="activeTab === tab ? 'page' : undefined"
-        >{{ tab }}</RouterLink
-      >
+  </header>
+  <Message v-if="error" severity="error" role="alert">{{ error }}</Message>
+  <div v-else-if="query" class="workspace-layout" :class="{ collapsed: !showHistory }">
+    <nav
+      v-show="showHistory"
+      id="query-history"
+      aria-label="Query navigation"
+      :aria-busy="loading"
+      class="query-history"
+    >
+      <div class="history-bar">
+        <strong>History</strong>
+        <RefreshButton
+          label="Refresh history"
+          text
+          size="small"
+          :loading="loading"
+          @click="refresh"
+        />
+      </div>
+      <div v-for="group in history" :key="group.tab" class="history-group">
+        <RouterLink
+          class="group-title"
+          :class="{ 'router-link-active': route.path.startsWith(location(group.tab).path) }"
+          :to="location(group.tab)"
+          :aria-label="group.label"
+        >
+          {{ group.label }} <span>{{ group.items.length }}</span><UiIcon name="chevron" />
+        </RouterLink>
+        <QueryHistoryItems v-if="!isList(group.tab)" :items="group.items" />
+      </div>
     </nav>
-    <RouterView :key="query.uid" />
-  </template>
+    <div class="workspace-content">
+      <Message v-if="Object.keys(errors).length" severity="warn" role="status">
+        Some history is unavailable ({{ Object.keys(errors).join(', ') }}).
+        <button type="button" class="resource-name" :disabled="loading" @click="refresh">
+          Retry
+        </button>
+      </Message>
+      <p v-if="isLanding" role="status">Opening query history…</p>
+      <RouterView v-else :key="query.uid" />
+    </div>
+  </div>
   <p v-else role="status">Opening query…</p>
 </template>
-
 <style scoped>
-.query-breadcrumb {
+.workspace-bar,
+.workspace-title,
+.workspace-actions,
+.workspace-bar a,
+.history-toggle,
+.history-bar,
+.group-title {
   display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.workspace-bar,
+.workspace-title,
+.workspace-actions {
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem;
-  margin-bottom: 0.7rem;
-  color: var(--color-muted);
-  font-size: 0.75rem;
-  overflow-wrap: anywhere;
-}
-.query-breadcrumb a {
-  color: inherit;
-}
-.query-breadcrumb a:hover {
-  color: var(--color-primary);
-  text-decoration: underline;
-}
-.query-workspace-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem 1.5rem;
-  margin: 0 0 1rem;
-}
-.query-workspace-title {
   min-width: 0;
 }
-.query-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 1.15rem;
+.workspace-bar {
+  justify-content: space-between;
+  gap: 0.8rem 1rem;
+  margin-bottom: 1.2rem;
 }
-.query-name h1 {
+.workspace-title {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+.workspace-title h1 {
   margin: 0;
-  font-size: 1.8rem;
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+  color: var(--color-text);
   overflow-wrap: anywhere;
 }
-.query-statement {
-  margin: 0.4rem 0 0;
+.workspace-actions {
+  gap: 0.45rem 1rem;
+  font-size: 0.86rem;
+  font-weight: 550;
+}
+.history-toggle {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.workspace-bar a,
+.history-toggle {
   color: var(--color-muted);
-  font-size: 0.8rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-height: 2.25rem;
+  text-decoration: none;
 }
-.query-workspace-heading :deep(.p-button) {
-  flex-shrink: 0;
-  margin-top: 0.2rem;
-}
-.query-workspace-tabs {
-  gap: clamp(0.85rem, 3vw, 1.75rem);
-  margin-bottom: 0.85rem;
-  border-color: var(--color-border);
-}
-.query-workspace-tabs a {
-  padding-inline: 0;
-  color: var(--color-muted);
-  font-size: 0.8rem;
-  font-weight: 500;
-}
-.query-workspace-tabs .router-link-active {
+.workspace-bar a:hover,
+.workspace-bar a.router-link-exact-active,
+.history-toggle:hover,
+.history-toggle[aria-expanded='true'] {
   color: var(--color-primary);
-  border-color: currentColor;
+}
+.workspace-layout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(176px, min(18vw, 228px)) minmax(0, 1fr);
+  gap: 1.3rem;
+}
+.workspace-layout.collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace-content {
+  min-width: 0;
+}
+.query-history {
+  min-width: 0;
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 0.4rem;
+  background: var(--color-surface);
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+}
+.history-bar {
+  padding: 0 0.5rem;
+  justify-content: space-between;
+  font-size: 0.95rem;
+}
+.history-group {
+  border-top: 1px solid var(--color-border);
+  padding-block: 0.25rem;
+}
+.group-title {
+  padding: 0.65rem 0.5rem;
+  color: var(--color-muted);
+  line-height: 1;
+  text-decoration: none;
+  font-size: 0.78rem;
   font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.group-title span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.group-title:hover,
+.group-title.router-link-active {
+  color: var(--color-primary);
+}
+@media (max-width: 960px) {
+  .workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .query-history {
+    position: static;
+    max-height: 55dvh;
+  }
+  .workspace-actions {
+    gap: 0.5rem 0.85rem;
+  }
 }
 @media (max-width: 460px) {
-  .query-workspace-heading {
-    flex-wrap: wrap;
+  .workspace-actions {
+    gap: 0.5rem;
+    justify-content: space-between;
+    width: 100%;
   }
-  .query-workspace-heading :deep(.p-button) {
-    margin-top: 0;
+  .workspace-actions a svg,
+  .history-toggle svg:first-child {
+    display: none;
   }
 }
 </style>

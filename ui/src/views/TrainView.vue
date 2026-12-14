@@ -46,6 +46,9 @@ import {
   type NegativeSampling,
   objectivesForTask,
 } from '../training-options'
+import { queryHistory, trialStudy } from '../query-history'
+import { resourceTitle } from '../resource-title'
+import QueryHistoryItems from '../components/QueryHistoryItems.vue'
 import ResourceList from '../components/ResourceList.vue'
 import ResourceDetail from '../components/ResourceDetail.vue'
 import ReviewCreate from '../components/ReviewCreate.vue'
@@ -368,7 +371,33 @@ watch(
   openRouteRun,
   { immediate: true },
 )
-const runDetail = computed(() => Boolean(selected.value && selectedKind.value === 'TrainingRun'))
+const runDetail = computed(() => Boolean(route.params.resourceName || route.query.run))
+const trainingItems = computed(() => queryHistory(context?.rows.value || {})[0].items)
+const comparison = computed(() => {
+  const run = selected.value
+  if (selectedKind.value !== 'TrainingRun' || !run) return
+  const { study, studyUid, studyMetric, studyAxis } = route.query
+  const parent = trialStudy(run, context?.rows.value.TrainingStudy || [])
+  const ref =
+    parent ||
+    (!context &&
+      typeof study === 'string' &&
+      typeof studyUid === 'string' && { name: study, uid: studyUid })
+  if (!ref || !ref.uid || !ref.name) return
+  const target = queryResourceLocation('TrainingStudy', ref, context)
+  const restore = ref.name === study && ref.uid === studyUid
+  return {
+    label: parent ? resourceTitle('TrainingStudy', parent, context?.rows.value) : ref.name,
+    location: {
+      ...target,
+      query: {
+        ...target.query,
+        ...(restore && typeof studyMetric === 'string' ? { metric: studyMetric } : {}),
+        ...(restore && typeof studyAxis === 'string' ? { axis: studyAxis } : {}),
+      },
+    },
+  }
+})
 function select(r: Resource, k: 'TrainingRun' | 'TrainingStudy') {
   void router.push(queryResourceLocation(k, r, context))
 }
@@ -554,14 +583,18 @@ onBeforeRouteUpdate((to) => {
     <Button v-if="!context && !formVisible" label="New training" @click="createTraining" />
   </div>
   <Message v-if="error && !formVisible" severity="error">{{ error }}</Message>
+  <RouterLink v-if="comparison" class="back-link" :to="comparison.location"
+    >← All trials in {{ comparison.label }}</RouterLink
+  >
   <RouterLink
-    v-if="runDetail && !context"
+    v-else-if="runDetail && !context"
     :to="queryListLocation('runs', context)"
     class="back-link"
     >← Runs</RouterLink
   >
-  <div :class="formVisible || (selected && !runDetail) ? 'two-col' : 'stack'">
-    <div class="stack">
+  <p v-if="runDetail && !error && !selected" role="status">Opening training…</p>
+  <div :class="formVisible && !context ? 'two-col' : 'stack'">
+    <div v-if="formVisible || selected" class="stack">
       <form v-if="formVisible" class="panel stack" @submit.prevent="build">
         <Message v-if="draftNotice" severity="info">{{ draftNotice }}</Message><Message
           v-if="draftStorageError"
@@ -609,7 +642,10 @@ onBeforeRouteUpdate((to) => {
           />
         </div>
         <div v-if="context" class="field">
-          <span class="muted">Query</span><strong>{{ context.query.value?.name }}</strong>
+          <span class="muted">Query</span
+          ><strong>{{
+            context.query.value && resourceTitle('PredictionQuery', context.query.value)
+          }}</strong>
         </div>
         <ResourcePicker
           v-else
@@ -1150,7 +1186,17 @@ onBeforeRouteUpdate((to) => {
         @close="close"
       />
     </div>
-    <aside v-if="!runDetail" class="stack">
+    <section
+      v-if="context && !runDetail && !formVisible"
+      class="panel"
+      aria-label="Training history"
+    >
+      <QueryHistoryItems :items="trainingItems" expanded />
+      <p v-if="!trainingItems.length" role="status" class="muted">
+        {{ context.loading.value ? 'Loading training…' : 'No runs or studies for this query yet.' }}
+      </p>
+    </section>
+    <aside v-if="!context && !runDetail" class="stack">
       <ResourceList
         kind="TrainingStudy"
         title="Studies"

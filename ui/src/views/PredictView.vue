@@ -432,7 +432,7 @@ watch(
     />
     <p v-else class="muted" role="status">Opening prediction…</p>
   </template>
-  <div v-else :class="{ 'prediction-layout': formVisible }">
+  <div v-else :class="{ 'prediction-layout': formVisible && !context }">
     <form v-if="formVisible" class="panel prediction-form" @submit.prevent="build">
       <div class="actions" role="group" aria-label="Prediction type">
         <Button
@@ -859,7 +859,11 @@ watch(
         </Button>
       </footer>
     </form>
-    <div class="prediction-inventory" :class="{ 'is-sidebar': formVisible }">
+    <div
+      v-if="!context || !formVisible"
+      class="prediction-inventory"
+      :class="{ 'is-sidebar': formVisible }"
+    >
       <ResourceList
         kind="PredictionRun"
         title="Batch runs"

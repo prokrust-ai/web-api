@@ -192,6 +192,7 @@ class PlacementRender(unittest.TestCase):
                 args += ["--set-json", "global.workloadPlacementProfile=" + json.dumps(profile)]
                 result = subprocess.run(args, capture_output=True, timeout=30)
                 self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"workloadPlacementProfile", result.stderr)
 
     def test_template_guard_rejects_invalid_profiles_even_without_schema_and_when_disabled(self):
         for profile in ["unexpected", "", True, 1, [], {}]:

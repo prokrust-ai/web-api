@@ -19,7 +19,7 @@ type UpdateArgs = {
   update: typeof catalog.updateTable
   signal?: AbortSignal
 }
-function managed(resource: Resource) {
+export function managed(resource: Resource) {
   return !!(
     resource.annotations['argocd.argoproj.io/tracking-id'] ||
     resource.annotations['meta.helm.sh/release-name'] ||

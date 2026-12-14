@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { resourceTitle } from '../resource-title'
+import ResourceTitleEdit from './ResourceTitleEdit.vue'
+
 import StatusGlyph from './StatusGlyph.vue'
 import { ref, onMounted, onScopeDispose, computed, useId } from 'vue'
 import Button from 'primevue/button'
@@ -33,6 +36,10 @@ const refreshLabel = computed(() =>
     ? `Refresh ${props.parent.name} snapshots`
     : `Refresh ${snapshotLabel.value.toLowerCase()} snapshots`,
 )
+function updated(resource: Resource) {
+  const index = rows.value.findIndex((row) => row.uid === resource.uid)
+  if (index >= 0) rows.value[index] = resource
+}
 async function load(more = false) {
   if (loading.value) return
   loading.value = true
@@ -162,8 +169,14 @@ onScopeDispose(() => controller.abort())
                   :disabled="disabled"
                   @click="emit('select', snapshot, snapshotKind)"
                 >
-                  {{ snapshot.name }}
+                  {{ resourceTitle(snapshotKind, snapshot) }}
                 </button>
+                <ResourceTitleEdit
+                  :kind="snapshotKind"
+                  :resource="snapshot"
+                  :disabled="disabled"
+                  @updated="updated"
+                />
                 <RouterLink
                   :to="{
                     path: `/data/${snapshotKind === 'TableSnapshot' ? 'table-snapshots' : 'graph-snapshots'}/${encodeURIComponent(snapshot.name)}`,
@@ -181,8 +194,12 @@ onScopeDispose(() => controller.abort())
                     @click="!disabled && navigate($event)"
                   >
                     <UiIcon name="link" :size="13" />
-                  </a>
-                </RouterLink>
+                  </a> </RouterLink
+                ><small
+                  v-if="resourceTitle(snapshotKind, snapshot) !== snapshot.name"
+                  class="muted"
+                  >{{ snapshot.name }}</small
+                >
               </div>
               <small v-if="orphanedOnly" class="snapshot-origin">
                 {{

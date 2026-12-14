@@ -93,7 +93,7 @@ pub(crate) fn workspace_title(namespace: &Namespace) -> Option<String> {
         .metadata
         .annotations
         .as_ref()?
-        .get("prokrust.ai/workspace-title")?
+        .get(crate::title::ANNOTATION)?
         .trim();
     (!title.is_empty()).then(|| title.to_owned())
 }

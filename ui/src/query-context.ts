@@ -17,6 +17,7 @@ export type QueryContext = {
   errors: Ref<Partial<Record<Kind, string>>>
   refresh: () => Promise<void>
   update: (resource: Resource) => void
+  updateResource: (kind: Kind, resource: Resource) => void
   location: (
     tab: string,
     params?: Record<string, string>,

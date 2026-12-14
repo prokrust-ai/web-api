@@ -57,12 +57,17 @@ test('query resource history restores studies, runs, models and predictions thro
 }) => {
   const mock = await fixture(page)
   await page.goto('/ui/queries/existing-query/runs?queryUid=existing-query-uid')
-  await page.getByRole('button', { name: mock.study.name, exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Training history' })
+    .getByRole('link', { name: /history-study/ })
+    .click()
   await expect(page).toHaveURL(
     /\/runs\/study\/history-study\?queryUid=existing-query-uid&uid=history-study-uid$/,
   )
   await expect(detail(page, mock.study.name)).toBeVisible()
-  await page.getByRole('button', { name: mock.run.name, exact: true }).click()
+  await tabs(page)
+    .getByRole('link', { name: /history-run Run/ })
+    .click()
   await expect(detail(page, mock.run.name)).toBeVisible()
   await page.goBack()
   await expect(detail(page, mock.study.name)).toBeVisible()
@@ -70,14 +75,14 @@ test('query resource history restores studies, runs, models and predictions thro
   await expect(detail(page, mock.run.name)).toBeVisible()
   await page.reload()
   await expect(detail(page, mock.run.name)).toBeVisible()
-  await expect(tabs(page).getByRole('link', { name: 'Runs', exact: true })).toHaveClass(
+  await expect(tabs(page).getByRole('link', { name: 'Training', exact: true })).toHaveClass(
     /router-link-active/,
   )
   await tabs(page).getByRole('link', { name: 'Models', exact: true }).click()
-  await page.getByRole('button', { name: mock.model.name, exact: true }).click()
+  await page.getByRole('button', { name: mock.run.name, exact: true }).click()
   await expect(page).toHaveURL(/\/models\/history-model\?/)
   await page.reload()
-  await expect(detail(page, mock.model.name)).toBeVisible()
+  await expect(detail(page, mock.run.name)).toBeVisible()
   await tabs(page).getByRole('link', { name: 'Predictions', exact: true }).click()
   await page.getByRole('button', { name: mock.prediction.name, exact: true }).click()
   await expect(page).toHaveURL(/\/predictions\/run\/history-prediction\?/)
@@ -116,7 +121,7 @@ test('Back protects a new prediction draft and cancellation preserves history', 
   expect(prompts).toBe(2)
   await page.goForward()
   await expect(name).toBeEmpty()
-  await page.getByRole('button', { name: mock.prediction.name, exact: true }).click()
+  await tabs(page).getByRole('link', { name: mock.prediction.name }).click()
   await expect(detail(page, mock.prediction.name)).toBeVisible()
 })
 
@@ -128,14 +133,14 @@ test('deep link survives provider sign-in and rejects a recreated identity on re
     '/ui/queries/existing-query/models/history-model?queryUid=existing-query-uid&uid=history-model-uid'
   await page.goto(path)
   await page.getByRole('button', { name: 'Sign in with SSO' }).click()
-  await expect(detail(page, mock.model.name)).toBeVisible()
+  await expect(detail(page, mock.run.name)).toBeVisible()
   await expect(page).toHaveURL(new RegExp(path.replaceAll('?', '\\?') + '$'))
   mock.model.uid = 'recreated-model'
   await page.reload()
   await expect(
     page.getByText('Model identity changed. Select a current model.', { exact: true }),
   ).toBeVisible()
-  await expect(detail(page, mock.model.name)).toHaveCount(0)
+  await expect(detail(page, mock.run.name)).toHaveCount(0)
 })
 
 test('query names matching route type segments do not change selected resource kind', async ({
