@@ -6,7 +6,8 @@ RUN npm install --global pnpm@12.18.0
 COPY ui/package.json ui/pnpm-lock.yaml ui/pnpm-workspace.yaml ui/.npmrc ./
 RUN pnpm install --frozen-lockfile
 COPY ui/ ./
-RUN pnpm build
+# Keep a mount point for the capabilities ConfigMap when serving the UI from a read-only image volume.
+RUN pnpm build && mkdir -p dist/config
 
 FROM --platform=$TARGETPLATFORM docker.io/clux/muslrust@sha256:e05165ef545e95372db6a7681574010667c8832c535db5501d8f865e216f1133 AS tools
 SHELL ["/bin/sh", "-c"]
