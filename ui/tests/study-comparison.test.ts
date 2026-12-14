@@ -5,6 +5,7 @@ import {
   TrainingDiagnosticsSummaryResponseSchema,
   TrainingMetricDescriptorSchema,
   TrainingMetricPointSchema,
+  TrainingReportResponseSchema,
 } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import {
   chartBounds,
@@ -12,6 +13,8 @@ import {
   studyAxes,
   studyMetrics,
   studySelection,
+  validationDescriptors,
+  validationScores,
 } from '../src/study-comparison'
 import {
   isActiveTraining,
@@ -127,6 +130,68 @@ test('compare the study objective on the most common axis, preserving split, uni
     ).toBe(false)
   }
 })
+test('additional validation metrics need compatible pinned reports and exclude the study objective', () => {
+  const key = 'final/validation/precision_at_k'
+  const descriptor = create(TrainingMetricDescriptorSchema, {
+    key,
+    label: 'Precision@5',
+    split: 'Validation',
+    unit: 'fraction',
+    direction: 'Maximize',
+    parameters: { k: '5' },
+  })
+  const summary = create(TrainingDiagnosticsSummaryResponseSchema, {
+    finalReportDigest: 'a',
+    descriptors: [
+      descriptor,
+      { ...descriptor, key: 'final/validation/ndcg_at_k' },
+      { ...descriptor, key: 'final/test/precision_at_k', split: 'Test' },
+      { ...descriptor, key: 'validation/precision_at_k' },
+    ],
+  })
+  const other = { ...summary, finalReportDigest: 'b' }
+  const metrics = (second: typeof summary) =>
+    validationDescriptors([summary, second], 'ValidationNdcgAtK')
+  expect(metrics(other)).toEqual([descriptor])
+  expect(metrics({ ...other, finalReportDigest: '' })).toEqual([])
+  for (const mismatch of [
+    { parameters: { k: '10' } },
+    { direction: 'Minimize' },
+    { unit: 'score' },
+    { split: 'Train' },
+    { reduction: 'sum' },
+  ])
+    expect(metrics({ ...other, descriptors: [{ ...descriptor, ...mismatch }] })).toEqual([])
+})
+
+test('a study reads finite scores only from the validation split of the matching trial report', () => {
+  const summary = create(TrainingDiagnosticsSummaryResponseSchema, {
+    trainingRunUid: 'run',
+    finalReportDigest: 'a',
+  })
+  const report = create(TrainingReportResponseSchema, {
+    trainingRunUid: 'run',
+    reportDigest: 'a',
+    reportJson: JSON.stringify({
+      test: { taskMetrics: { recallAtK: 1 } },
+      train: { meanLoss: 10 },
+      validation: {
+        meanLoss: 0.1,
+        taskMetrics: { averagePrecisionAtK: 0, precisionAtK: 0.4, recallAtK: 'missing' },
+      },
+    }),
+  })
+  expect(Object.fromEntries(validationScores(summary, report).scores)).toEqual({
+    'final/validation/loss': 0.1,
+    'final/validation/map_at_k': 0,
+    'final/validation/precision_at_k': 0.4,
+  })
+  expect(validationScores(summary, { ...report, reportDigest: 'replacement' }).scores.size).toBe(0)
+  expect(validationScores(summary, { ...report, trainingRunUid: 'replacement' }).scores.size).toBe(
+    0,
+  )
+})
+
 test('shared axes only include finite observations on the selected coordinate', () => {
   const point = (epoch?: number, value?: number) =>
     create(TrainingMetricPointSchema, { epoch, value })

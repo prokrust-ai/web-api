@@ -112,6 +112,32 @@ test('query navigation keeps associated runs, models and predictions together', 
   expect(errors).toEqual([])
 })
 
+test('query Activity link uses the destination accent on hover and keyboard focus', async ({
+  page,
+}) => {
+  const { query, prediction } = await fixture(page)
+  await signIn(page)
+  await navigate(
+    page,
+    `/queries/${query.name}/predictions/run/${prediction.name}?queryUid=${query.uid}&uid=${prediction.uid}`,
+  )
+  const activity = page.getByRole('link', { name: 'Open activity' })
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    const orange = colorScheme === 'dark' ? 'rgb(255, 171, 136)' : 'rgb(165, 53, 16)'
+    await activity.hover()
+    await expect(activity).toHaveCSS('color', orange)
+    await expect(activity.locator('svg')).toHaveCSS('stroke', orange)
+    await page.mouse.move(0, 0)
+    await activity.focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(activity).toBeFocused()
+    await expect(activity).toHaveCSS('color', orange)
+    await expect(activity).toHaveCSS('outline-color', orange)
+  }
+})
+
 test('standalone prediction details return to the list for creation', async ({ page }) => {
   const { prediction } = await fixture(page)
   await signIn(page)

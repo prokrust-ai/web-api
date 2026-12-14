@@ -115,6 +115,7 @@ async function fixture(
       ...split,
       taskMetrics: {
         recallAtK: 0.125,
+        ndcgAtK: 0.08,
         rankingDiagnostics: {
           k: 10,
           rows: 40,
@@ -674,6 +675,10 @@ for (const mode of ['Full', 'ValidationOnly']) {
     current.evaluationMode = mode
     await page.goto('/ui' + runs)
     const summary = page.getByRole('region', { name: 'Validation ranking diagnostics' })
+    await expect(summary.getByText('Positive-label rate').locator('..')).toContainText('25%')
+    await expect(summary.getByText('10 of 40 rows', { exact: true })).toBeVisible()
+    await expect(summary.getByText('NDCG@10 on all rows').locator('..')).toContainText('0.08')
+    await expect(summary.getByText('NDCG@10 on nonempty rows').locator('..')).toContainText('0.32')
     await expect(summary.getByText('10×', { exact: true })).toBeVisible()
     await expect(summary.getByText('5 hits · 0.5 expected at random')).toBeVisible()
     await expect(summary.getByText('1 of 10', { exact: true })).toBeVisible()
