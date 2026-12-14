@@ -78,6 +78,37 @@ async function choose(page: Page, entry: typeof reader) {
   await page.getByRole('option', { name: contextLabel(entry), exact: true }).click()
 }
 
+for (const width of [320, 1440]) {
+  test(`signed-in users can open a workspace directly at ${width}px`, async ({ page }) => {
+    const { state, routes } = accessFixture()
+    state.authenticated = true
+    state.contexts = [
+      { ...reader, workspace_title: 'Revenue' },
+      { ...editor, workspace_title: 'Revenue' },
+      { ...other, workspace_title: 'Revenue', display_name: 'a'.repeat(90) },
+    ]
+    await page.setViewportSize({ width, height: 800 })
+    await routes(page)
+    await page.goto('/ui/queries')
+    const main = page.getByRole('main')
+    const team = main.getByRole('region', { name: 'Revenue (team-a)' })
+    await expect(team.getByRole('button')).toHaveCount(2)
+    await expect(
+      main.getByRole('region', { name: 'Revenue (team-b)' }).getByRole('button'),
+    ).toBeVisible()
+    await expect(main.getByRole('button', { name: 'Refresh access' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await team.getByRole('button', { name: /Research editor/ }).press('Enter')
+    await expect(page.getByRole('button', { name: 'New query', exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/\/ui\/queries$/)
+    expect(await page.evaluate(() => sessionStorage.getItem('prokrust.accessContext.v1'))).toBe(
+      editor.id,
+    )
+  })
+}
+
 test('provider login keeps identity, tab-specific selection and unsaved edits across context choices', async ({
   page,
   context,
@@ -96,7 +127,7 @@ test('provider login keeps identity, tab-specific selection and unsaved edits ac
   )
   await page.getByRole('button', { name: 'Sign in with SSO' }).press('Enter')
   await loginRequest
-  await expect(page.getByRole('heading', { name: 'Choose a workspace context' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible()
   await chooser(page).focus()
   await page.keyboard.press('ArrowDown')
   await expect(page.getByRole('listbox')).toBeVisible()
@@ -185,7 +216,7 @@ test('same-namespace switches reject delayed reads and revoked context requires 
     }
   })
   await page.goto('/ui/')
-  await expect(page.getByRole('heading', { name: 'Choose a workspace context' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible()
   await page.getByText('Email unavailable', { exact: true }).click()
   await expect(page.getByText('No groups supplied by the sign-in provider.')).toBeVisible()
   await page.getByText('Email unavailable', { exact: true }).click()
@@ -205,11 +236,11 @@ test('same-namespace switches reject delayed reads and revoked context requires 
   await expect(
     page.getByRole('status').filter({ hasText: 'Workspace access changed' }),
   ).toBeVisible()
-  await expect(chooser(page)).toHaveText('Choose workspace context')
+  await expect(chooser(page)).toHaveText('Select…')
   await chooser(page).click()
   await expect(page.getByRole('option', { name: 'team-a / reader' })).toBeVisible()
   await page.reload()
-  await expect(chooser(page)).toHaveText('Choose workspace context')
+  await expect(chooser(page)).toHaveText('Select…')
   await expect(page.getByText(/previous workspace access is no longer available/)).toBeVisible()
 })
 
