@@ -241,7 +241,11 @@ test('live logs merge verified main pods, rediscover stages and stop after leavi
   const run = records.TrainingRun![0]!
   run.status.workflowRef = { name: 'wf', uid: 'workflow' }
   const samples: Record<string, string[]> = {
-    'wf-prepare-12': ['Loaded 12,036 examples from the graph snapshot.'],
+    'wf-prepare-12': [
+      'Loaded 12,036 examples from the graph snapshot.',
+      ...Array.from({ length: 60 }, (_, i) => `Preparing partition ${i}`),
+      'x'.repeat(300),
+    ],
     'wf-train-42': [
       'Epoch 5 · step 780 · validation loss 0.291',
       'Epoch 6 · step 936 · validation loss 0.265',
@@ -285,7 +289,26 @@ test('live logs merge verified main pods, rediscover stages and stop after leavi
   const output = page.getByRole('log', { name: 'Main container logs' })
   await expect(output).toContainText('[train / wf-train-42]')
   await expect(output).toContainText('Loaded 12,036 examples')
+  const tail = page.getByText('Latest 500 lines across all main containers', { exact: false })
+  await expect(tail).toBeInViewport()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(tail).not.toBeInViewport()
   await expect(output).toContainText('Computing validation metrics', { timeout: 10000 })
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 720 })
+    expect(
+      await output.evaluate(
+        (node) =>
+          node.clientHeight > window.innerHeight &&
+          node.scrollHeight <= node.clientHeight + 1 &&
+          node.scrollWidth <= node.clientWidth + 1 &&
+          document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true)
+  }
+  await page.setViewportSize({ width: 1280, height: 720 })
   expect(calls.filter((pod) => pod === 'wf-prepare-12')).toHaveLength(1)
   await expect(output.getByText('Selected checkpoint at epoch 6.', { exact: true })).toHaveCount(1)
   await page.screenshot({ path: info.outputPath('logs.png'), fullPage: true })
