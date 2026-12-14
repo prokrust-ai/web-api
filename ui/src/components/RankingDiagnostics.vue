@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import type { JsonObject } from '@bufbuild/protobuf'
 import { object } from '../resources'
+import type { rankingPopulation } from '../report-metrics'
 import { formatMetric } from '../training-diagnostics'
 
-defineProps<{ split: string; diagnostics: JsonObject }>()
+defineProps<{
+  split: string
+  diagnostics: JsonObject
+  population?: ReturnType<typeof rankingPopulation>
+}>()
 const history = [
   ['trainingPositive', 'With positive targets'],
   ['trainingNegativeOnly', 'Negative examples only'],
@@ -27,14 +32,31 @@ function cohort(data: JsonObject, key: string) {
 <template>
   <section class="ranking" :aria-label="`${split} ranking diagnostics`">
     <h4>{{ split }} ranking diagnostics</h4>
+    <p v-if="population">
+      Each row covers one entity at one cutoff. A nonempty row has at least one positive label in
+      the future observation window.
+    </p>
     <dl>
+      <template v-if="population">
+        <div>
+          <dt>Positive-label rate</dt>
+          <dd>{{ formatMetric(population.rate, 'fraction') }}</dd>
+          <small>{{ count(population.nonemptyRows) }} of {{ count(population.rows) }} rows</small>
+        </div>
+        <div v-if="population.overall !== undefined">
+          <dt>NDCG@{{ population.k }} on all rows</dt>
+          <dd>{{ formatMetric(population.overall, '') }}</dd>
+          <small>Rows without positive labels score zero</small>
+        </div>
+        <div v-if="population.nonempty !== undefined">
+          <dt>NDCG@{{ population.k }} on nonempty rows</dt>
+          <dd>{{ formatMetric(population.nonempty, '') }}</dd>
+          <small>Mean over rows with positive labels</small>
+        </div>
+      </template>
       <div>
         <dt>Recall@{{ diagnostics.k }} on nonempty rows</dt>
         <dd>{{ recall(diagnostics.recallAtKNonempty) }}</dd>
-        <small
-          >{{ count(diagnostics.nonemptyRows) }} of {{ count(diagnostics.rows) }} rows had
-          targets</small
-        >
       </div>
       <div>
         <dt>Lift over random</dt>

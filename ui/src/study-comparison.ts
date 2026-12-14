@@ -3,8 +3,10 @@ import type {
   TrainingDiagnosticsSummaryResponse,
   TrainingMetricDescriptor,
   TrainingMetricPoint,
+  TrainingReportResponse,
 } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
-import { array, object, text } from './resources'
+import { array, field, object, text } from './resources'
+import { metricColumns, rankingPopulation } from './report-metrics'
 import { axes, coordinate, metricGroup, type TrainingAxis } from './training-diagnostics'
 
 const objectives: Record<string, { label: string; maximize: boolean; keys: string[] }> = {
@@ -126,17 +128,81 @@ export function compatible(
   return summary.descriptors.some((item) => signature(item) === signature(metric))
 }
 
-export function studyMetrics(summaries: TrainingDiagnosticsSummaryResponse[], objective: string) {
+function commonDescriptors(
+  summaries: TrainingDiagnosticsSummaryResponse[],
+  include: (descriptor: TrainingMetricDescriptor) => boolean,
+  minimum = 1,
+) {
   const metrics = new Map<string, { descriptor: TrainingMetricDescriptor; count: number }>()
   for (const summary of summaries) {
     for (const descriptor of summary.descriptors) {
-      if (!['training', 'validation'].includes(metricGroup(descriptor) || '')) continue
+      if (!include(descriptor)) continue
       const key = signature(descriptor)
       const match = metrics.get(key)
       if (match) match.count++
       else metrics.set(key, { descriptor, count: 1 })
     }
   }
+  // A key may have different definitions across versions. Keep its most common
+  // definition and flag the others on their trial rows instead of mixing units.
+  return [...metrics.values()]
+    .filter((m) => m.count >= minimum)
+    .sort((a, b) => b.count - a.count)
+    .map((m) => m.descriptor)
+    .filter((m, i, items) => i === items.findIndex((other) => other.key === m.key))
+}
+
+const finalPaths = new Map([
+  ['final/validation/loss', 'meanLoss'],
+  ['final/validation/secondary', 'secondary'],
+  ...metricColumns.map(
+    ({ wire, key }) => [`final/validation/${wire}`, `taskMetrics.${key}`] as const,
+  ),
+])
+
+export function validationDescriptors(
+  summaries: TrainingDiagnosticsSummaryResponse[],
+  objective: string,
+) {
+  return commonDescriptors(
+    summaries.filter((s) => s.finalReportDigest),
+    (m) =>
+      finalPaths.has(m.key) &&
+      m.split.toLowerCase() === 'validation' &&
+      ['maximize', 'minimize'].includes(m.direction.toLowerCase()) &&
+      !objectives[objective]?.keys.includes(
+        m.key.slice('final/validation/'.length).replaceAll('_', ''),
+      ),
+    2,
+  )
+}
+
+// Cache only finite validation values from the report pinned by this attempt.
+export function validationScores(
+  summary: TrainingDiagnosticsSummaryResponse,
+  report: TrainingReportResponse,
+) {
+  const scores = new Map<string, number>()
+  if (
+    !summary.trainingRunUid ||
+    !summary.finalReportDigest ||
+    summary.finalReportDigest !== report.reportDigest ||
+    report.trainingRunUid !== summary.trainingRunUid
+  )
+    return { scores, ranking: undefined }
+  const validation = field(JSON.parse(report.reportJson), 'validation')
+  for (const [key, path] of finalPaths) {
+    const score = number(field(validation, path))
+    if (score !== undefined) scores.set(key, score)
+  }
+  const descriptor = summary.descriptors.find(
+    (m) => m.key === 'final/validation/ndcg_at_k' && m.split.toLowerCase() === 'validation',
+  )
+  const ranking = rankingPopulation(field(validation, 'taskMetrics'), descriptor?.parameters.k)
+  return { scores, ranking }
+}
+
+export function studyMetrics(summaries: TrainingDiagnosticsSummaryResponse[], objective: string) {
   function priority(metric: TrainingMetricDescriptor) {
     if (metricGroup(metric) !== 'validation') return 2
     const id = metric.key
@@ -145,13 +211,9 @@ export function studyMetrics(summaries: TrainingDiagnosticsSummaryResponse[], ob
       .replace(/[^a-z]/g, '')
     return objectives[objective]?.keys.includes(id) ? 0 : 1
   }
-  // A key may have different definitions across versions. Keep its most common
-  // definition and flag the others on their trial rows instead of mixing units.
-  return [...metrics.values()]
-    .sort((a, b) => b.count - a.count)
-    .map((m) => m.descriptor)
-    .filter((m, i, items) => i === items.findIndex((other) => other.key === m.key))
-    .sort((a, b) => priority(a) - priority(b))
+  return commonDescriptors(summaries, (descriptor) =>
+    ['training', 'validation'].includes(metricGroup(descriptor) || ''),
+  ).sort((a, b) => priority(a) - priority(b))
 }
 
 export function studyAxes(

@@ -1080,9 +1080,6 @@ function stopLogs() {
   color: var(--color-muted);
   text-decoration: none;
 }
-.inspect-activity:hover {
-  color: var(--color-primary);
-}
 .related-model {
   overflow-wrap: anywhere;
   font-weight: 550;
@@ -1181,6 +1178,10 @@ function stopLogs() {
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--color-primary);
+}
+.inspect-activity:is(:hover, :focus-visible) {
+  color: var(--color-rust-text);
+  outline-color: currentColor;
 }
 .compact-heading .training-actions-menu {
   grid-column: 1 / -1;
