@@ -9,6 +9,7 @@ import { chartBounds, studySelection, type StudyTrial } from '../study-compariso
 import { useStudyComparison } from '../use-study-comparison'
 import { formatMetric, metricGroup } from '../training-diagnostics'
 import { studyParameters, type ParameterPoint } from '../study-parameters'
+import RankingTradeoff from './RankingTradeoff.vue'
 import StudyParameterPlots from './StudyParameterPlots.vue'
 import TrainingMetricChart from './diagnostics/TrainingMetricChart.vue'
 import RefreshButton from './RefreshButton.vue'
@@ -23,13 +24,28 @@ const selection = computed(() => studySelection(study.value))
 const trials = computed(() => selection.value.trials)
 const { metrics, metric, axis, axes, rows, refresh, busy, validationMetrics, iterative, rankingK } =
   useStudyComparison(study, trials)
+const rankingSize = computed(() => {
+  const key =
+    study.value.spec?.objective === 'ValidationRecallAtK'
+      ? 'validation/recall_at_k'
+      : 'validation/ndcg_at_k'
+  const sizes = new Set(rows.value.flatMap((row) => (row.ranking ? [row.ranking.k] : [])))
+  return (
+    rankingK(key) ??
+    (sizes.size > 1
+      ? 'K'
+      : sizes.size
+        ? String([...sizes][0])
+        : metrics.value.find((item) => item.key === key)?.parameters.k)
+  )
+})
+function atK(label: string) {
+  return label.replace('@K', '@' + (rankingSize.value ?? 'K'))
+}
 const objectiveLabel = computed(() => {
   const label =
     selection.value.objective?.label ?? text(props.study.spec?.objective).replace(/^Validation/, '')
-  if (!label.endsWith('@K')) return label
-  const key = label === 'NDCG@K' ? 'validation/ndcg_at_k' : 'validation/recall_at_k'
-  const k = rankingK(key) ?? metrics.value.find((item) => item.key === key)?.parameters.k
-  return k ? label.replace('@K', '@' + k) : label
+  return atK(label)
 })
 function choose(key: string, event: Event) {
   const value = (event.target as HTMLSelectElement).value
@@ -56,6 +72,9 @@ const lines = computed(() =>
   }),
 )
 const hasRanking = computed(() => lines.value.some((line) => line.ranking))
+const hasTemporal = computed(() => lines.value.some((line) => line.ranking?.temporal))
+const tradeoff = ref<'recall' | 'precision' | 'share'>('recall')
+const templateLabel = computed(() => (hasTemporal.value ? 'template' : 'baseline'))
 const plotted = computed(() => lines.value.filter((item) => item.plotted))
 const bounds = computed(() => chartBounds(plotted.value, axis.value || 'epoch'))
 const groups = computed(() =>
@@ -108,9 +127,7 @@ const candidates = computed(() =>
     // Keep the operator's selection and require the same complete seed set for other metrics.
     const mean = !alternate.value
       ? group.mean
-      : group.mean !== undefined &&
-          samples.length === selection.value.seeds.length &&
-          samples.length
+      : group.complete && samples.length === selection.value.seeds.length && samples.length
         ? samples.reduce((a, b) => a + b, 0) / samples.length
         : undefined
     const sd =
@@ -183,7 +200,7 @@ const columns = computed(() => [
   ...fields.value.map((f) => ({ key: 'param.' + f.key, label: f.label })),
   { key: 'score', label: (multiple.value ? 'Mean ' : '') + label.value },
   ...(multiple.value ? [{ key: 'sd', label: 'Std. dev.' }] : []),
-  { key: 'delta', label: 'vs baseline' },
+  { key: 'delta', label: 'vs ' + templateLabel.value },
 ])
 function sort(key: string) {
   ascending.value =
@@ -224,7 +241,7 @@ const ranked = computed(() => {
         <p v-if="!alternate && winner && winner.mean !== undefined" class="study-caption">
           <strong>{{ winner.name }} won</strong> · {{ formatMetric(winner.mean, '') }}
           <template v-if="delta(winner) !== undefined">
-            ({{ change(delta(winner)) }} vs baseline)</template
+            ({{ change(delta(winner)) }} vs {{ templateLabel }})</template
           >
           <template v-if="differences.length && differences.length <= 3">
             · {{ differences.join(' · ') }}</template
@@ -268,6 +285,21 @@ const ranked = computed(() => {
           >Selected model <UiIcon name="arrow" :size="15"
         /></RouterLink>
       </div>
+    </div>
+    <div v-if="selection.constraints.length || selection.noQualifier" class="rules">
+      <h3 v-if="selection.noQualifier">No candidate qualified. No model was selected.</h3>
+      <template v-if="selection.constraints.length">
+        <strong>Study constraints</strong>
+        <div class="study-caption">
+          Every seed must have a score. Each validation mean must meet all applicable bounds. A
+          relative bound compares means and requires a positive reference.
+        </div>
+        <ul>
+          <li v-for="(rule, i) in selection.constraints" :key="i">
+            {{ atK(rule.label) }} {{ rule.bounds }}
+          </li>
+        </ul>
+      </template>
     </div>
     <div v-if="fields.length > 2 && filtering" class="filters">
       <label v-for="f in levels" :key="f.key"
@@ -325,7 +357,28 @@ const ranked = computed(() => {
         Positive-label rate counts rows with at least one future label. Each row represents one
         entity at one cutoff.
       </p>
-      <div class="study-table" v-if="ranked.length">
+      <div class="study-tools" v-if="hasTemporal">
+        <label>
+          Repeat and discovery
+          <select v-model="tradeoff" aria-label="Repeat and discovery">
+            <option value="recall">Recall</option>
+            <option value="precision">Precision</option>
+            <option value="share">Recommendation share</option>
+          </select>
+        </label>
+        <span class="study-caption"
+          >Bars show validation rates from 0 to 100%. Markers show personal frequency at the same
+          cutoff.</span
+        >
+      </div>
+      <div
+        class="study-table"
+        :class="{ temporal: hasTemporal }"
+        v-if="ranked.length"
+        role="region"
+        aria-label="Candidate scores"
+        tabindex="0"
+      >
         <table>
           <thead>
             <tr>
@@ -342,6 +395,7 @@ const ranked = computed(() => {
                   }}</span>
                 </button>
               </th>
+              <th v-if="hasTemporal" scope="col">Repeat and discovery {{ tradeoff }}</th>
               <th v-if="hasRanking" scope="col">Validation ranking</th>
               <th v-if="multiple" scope="col">By seed</th>
               <th v-else scope="col">Model</th>
@@ -363,7 +417,22 @@ const ranked = computed(() => {
                 >
                 <strong v-else>{{ group.name }}</strong>
                 <span v-if="group.selected" class="winner">Winner</span>
-                <span v-if="group.candidate === 0" class="baseline">Baseline</span>
+                <span v-if="group.candidate === 0" class="baseline">{{
+                  hasTemporal ? 'Template' : 'Baseline'
+                }}</span>
+                <div v-if="group.reasons.length" class="exclusion">
+                  <strong>Excluded</strong>
+                  <small v-for="reason in group.reasons" :key="reason">{{ reason }}</small>
+                </div>
+                <details v-if="group.complete && group.checks.length" class="constraint-scores">
+                  <summary>Constraint scores</summary>
+                  <small v-for="(check, i) in group.checks" :key="i">
+                    {{ atK(check.label) }} · {{ formatMetric(check.value, '') }}
+                    <template v-if="check.relative">
+                      vs {{ formatMetric(check.baseline, '') }} personal frequency</template
+                    >
+                  </small>
+                </details>
                 <template v-if="!multiple">
                   <small v-if="group.trials[0]?.phase !== 'Succeeded'">{{
                     group.trials[0]?.phase
@@ -381,7 +450,15 @@ const ranked = computed(() => {
               <td v-if="multiple" data-label="Std. dev.">
                 {{ group.mean === undefined ? '—' : formatMetric(group.sd, '') }}
               </td>
-              <td data-label="vs baseline">{{ change(delta(group)) }}</td>
+              <td :data-label="'vs ' + templateLabel">{{ change(delta(group)) }}</td>
+              <td v-if="hasTemporal" :data-label="'Repeat and discovery ' + tradeoff">
+                <template v-for="line in group.members" :key="line.trial.id">
+                  <div v-if="line.ranking?.temporal">
+                    <small v-if="multiple">Seed {{ line.trial.seed }}</small>
+                    <RankingTradeoff :temporal="line.ranking.temporal" :metric="tradeoff" />
+                  </div>
+                </template>
+              </td>
               <td v-if="hasRanking" class="ranking" data-label="Validation ranking">
                 <template v-for="line in group.members" :key="line.trial.id">
                   <div v-if="line.ranking">
@@ -400,6 +477,11 @@ const ranked = computed(() => {
                         · {{ formatMetric(line.ranking.nonempty, '') }} on nonempty rows</template
                       >
                     </span>
+                    <small v-if="line.ranking.temporal">
+                      Personal frequency {{ formatMetric(line.ranking.temporal.ndcgAtK, '') }} ·
+                      NDCG difference {{ formatMetric(line.ranking.temporal.difference, '') }} ·
+                      NDCG lift {{ formatMetric(line.ranking.temporal.lift, 'fraction') }}
+                    </small>
                   </div>
                 </template>
               </td>
@@ -617,6 +699,15 @@ h3 {
 .study-table {
   overflow-x: auto;
 }
+@media (min-width: 721px) {
+  .study-table.temporal th,
+  .study-table.temporal td {
+    padding-inline: 0.35rem;
+  }
+  .study-table.temporal thead th {
+    white-space: normal;
+  }
+}
 .study-table table {
   border-collapse: collapse;
   width: 100%;
@@ -671,6 +762,28 @@ button:focus-visible,
   color: var(--color-primary);
   font-size: 0.74rem;
   font-weight: 650;
+}
+.rules ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.25rem;
+}
+.rules .study-caption {
+  margin-top: 0.25rem;
+}
+.constraint-scores,
+.exclusion {
+  max-width: 17rem;
+  min-width: 10rem;
+  white-space: normal;
+  font-size: 0.77rem;
+  margin-top: 0.3rem;
+}
+.constraint-scores summary {
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.exclusion strong {
+  color: var(--color-rust);
 }
 .ranking {
   white-space: normal;

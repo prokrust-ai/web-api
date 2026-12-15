@@ -38,3 +38,34 @@ test('empty populations and out-of-range NDCG never create a conditional score',
   for (const ndcgAtK of [undefined, -1, 0.4, 2, NaN, Infinity])
     expect(rankingPopulation({ rankingDiagnostics: counts, ndcgAtK })?.nonempty).toBeUndefined()
 })
+
+test('temporal ranking keeps zero scores, missing rates and baseline lift distinct', () => {
+  const temporal = {
+    repeat: { relevant: 20, recommended: 30, hits: 5 },
+    discovery: { relevant: 0, recommended: 10, hits: 0 },
+    personalFrequency: {
+      version: 1,
+      ndcgAtK: 0.05,
+      repeat: { relevant: 20, recommended: 30, hits: 6 },
+      discovery: { relevant: 0, recommended: 0, hits: 0 },
+    },
+  }
+  const read = () =>
+    rankingPopulation({ rankingDiagnostics: { ...counts, temporal }, ndcgAtK: 0.1 })?.temporal
+  expect(read()?.lift).toBe(1)
+  expect(read()?.model.repeat.recall).toBe(0.25)
+  expect(read()?.model.discovery).toMatchObject({ recall: undefined, precision: 0, share: 0.25 })
+  expect(read()?.baseline.discovery).toMatchObject({
+    recall: undefined,
+    precision: undefined,
+    share: 0,
+  })
+  temporal.personalFrequency.ndcgAtK = 0
+  expect(read()?.lift).toBeUndefined()
+  expect(read()?.difference).toBe(0.1)
+  temporal.personalFrequency.version = 2
+  expect(read()).toBeUndefined()
+  temporal.personalFrequency.version = 1
+  temporal.repeat.hits = 21
+  expect(read()).toBeUndefined()
+})

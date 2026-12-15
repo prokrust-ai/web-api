@@ -13,6 +13,7 @@ import {
   studyMetrics,
   validationDescriptors,
   validationScores,
+  rankingComparisons,
   type StudyTrial,
 } from './study-comparison'
 
@@ -55,8 +56,8 @@ export function useStudyComparison(
       String(study.value.spec?.objective),
     ),
   )
-  const validationMetrics = computed(() =>
-    descriptors.value.flatMap((item) => {
+  const validationMetrics = computed(() => [
+    ...descriptors.value.flatMap((item) => {
       const scores = new Map<string, number>()
       for (const { uid } of completed.value) {
         const history = histories.value.get(uid)
@@ -80,7 +81,14 @@ export function useStudyComparison(
         },
       ]
     }),
-  )
+    ...rankingComparisons(
+      completed.value.map(({ uid }) => ({
+        uid,
+        ranking: histories.value.get(uid)?.validation?.ranking,
+      })),
+      String(study.value.spec?.objective),
+    ),
+  ])
   const metric = computed(
     () => metrics.value.find((m) => m.key === route.query.metric) ?? metrics.value[0],
   )

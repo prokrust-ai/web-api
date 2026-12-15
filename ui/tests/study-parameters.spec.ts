@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import { mockApi, navigate, resource, signIn } from './mock-api'
 
-async function openStudy(page: Page, withRanking = false) {
+async function openStudy(page: Page, withRanking = false, temporal?: 'qualified' | 'rejected') {
   const { records } = await mockApi(page)
   const { name, uid } = records.PredictionQuery![0]!
   const queryRef = { name, uid }
@@ -47,6 +47,30 @@ async function openStudy(page: Page, withRanking = false) {
   }))
   study.status.trials = trials
   study.status.winner = { ...trials[3], meanValidationScore: scores[3] }
+  if (temporal) {
+    study.spec.constraints = [
+      {
+        metric: 'ValidationNdcgAtK',
+        baseline: 'PersonalFrequency',
+        minRatio: temporal === 'rejected' ? 2 : 0.95,
+      },
+    ]
+    study.status.trials = trials.map((t) => ({
+      ...t,
+      constraintScores: [{ value: t.validationScore, baseline: 0.04 }],
+    }))
+    study.status.candidateExclusions = trials
+      .filter((t) => temporal === 'rejected' || t.validationScore! < 0.04 * 0.95)
+      .map(({ candidateIndex }) => ({
+        candidateIndex,
+        reasons: ['NDCG fell below the required ratio.'],
+      }))
+    if (temporal === 'rejected') {
+      study.status.phase = 'Failed'
+      study.status.failure = { code: 'StudyNoQualifyingCandidate' }
+      delete study.status.winner
+    }
+  }
   records.TrainingStudy = [study]
   records.TrainingRun = runs
   records.Model = trials.map((t) => ({
@@ -74,7 +98,29 @@ async function openStudy(page: Page, withRanking = false) {
           taskMetrics: {
             ndcgAtK: scores[index],
             precisionAtK,
-            ...(withRanking ? { rankingDiagnostics: { k: 5, rows: 100, nonemptyRows: 25 } } : {}),
+            ...(withRanking
+              ? {
+                  rankingDiagnostics: {
+                    k: 5,
+                    rows: 100,
+                    nonemptyRows: 25,
+                    ...(temporal
+                      ? {
+                          temporal: {
+                            repeat: { relevant: 20, recommended: 30, hits: 5 },
+                            discovery: { relevant: 10, recommended: 12, hits: index === 4 ? 4 : 2 },
+                            personalFrequency: {
+                              version: 1,
+                              ndcgAtK: 0.04,
+                              repeat: { relevant: 20, recommended: 36, hits: 6 },
+                              discovery: { relevant: 10, recommended: 6, hits: 1 },
+                            },
+                          },
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
           },
         },
       })
@@ -181,4 +227,37 @@ test('verified ranking diagnostics show the row population and exclude stale rep
   await expect(rows.first()).toContainText('0.041284 overall')
   await expect(rows.first()).toContainText('0.16514 on nonempty rows')
   await expect(rows.filter({ hasText: 'Candidate 12' })).not.toContainText('25 of 100')
+})
+
+test('temporal validation tradeoffs, constraints and plots preserve the operator choice', async ({
+  page,
+}, info) => {
+  const { table, heatmap } = await openStudy(page, true, 'qualified')
+  const rows = table.locator('tr.candidate')
+  await expect(table).toContainText('NDCG@5 ≥ 0.95 × personal frequency')
+  await expect(rows.first()).toContainText('NDCG difference 0.001284')
+  await expect(rows.first()).toContainText('NDCG lift 3.21%')
+  await rows.first().getByText('Constraint scores').click()
+  await expect(rows.first()).toContainText('NDCG@5 · 0.041284 vs 0.04 personal frequency')
+  await expect(rows.filter({ hasText: 'Candidate 8' })).toContainText(
+    'NDCG fell below the required ratio.',
+  )
+  await expect(rows.first().locator('.tradeoff').last()).toContainText('20%')
+  await table.getByLabel('Repeat and discovery', { exact: true }).selectOption('precision')
+  await expect(rows.first().locator('.tradeoff').last()).toContainText('16.667%')
+  await page.getByLabel('Validation metric').selectOption({ label: 'Discovery recall@5' })
+  await expect(rows.first()).toContainText('Candidate 5')
+  await expect(rows.filter({ hasText: /Winner/ })).toContainText('Candidate 4')
+  await expect(heatmap.getByRole('button')).toHaveCount(11)
+  await page.screenshot({ path: info.outputPath('temporal.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})
+
+test('all candidates can fail constraints without selecting a fallback', async ({ page }) => {
+  const { table } = await openStudy(page, true, 'rejected')
+  await expect(table).toContainText('No candidate qualified. No model was selected.')
+  await expect(table.getByText('Excluded', { exact: true })).toHaveCount(12)
+  await expect(table.getByText('Winner', { exact: true })).toHaveCount(0)
+  await expect(table.getByRole('link', { name: 'Selected model' })).toHaveCount(0)
 })

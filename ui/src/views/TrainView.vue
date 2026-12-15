@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StudyConstraints from '../components/StudyConstraints.vue'
+import { constraintSettings, temporalObjectives, type ConstraintInput } from '../study-constraints'
 import ExpertStrengths from '../components/ExpertStrengths.vue'
 import { anchorSource } from '../observation-inputs'
 import PodPlacement from '../components/PodPlacement.vue'
@@ -85,6 +87,7 @@ const f = reactive({
   snapshot: context ? '' : session.snapshot,
   snapshotKind: 'GraphSnapshot' as SourceKind,
   objective: 'ValidationMae',
+  constraints: [] as ConstraintInput[],
   checkpoint: 'Automatic',
   validationInterval: '',
   minDelta: '',
@@ -223,12 +226,23 @@ watch(formVisible, (visible) => {
 })
 const temporal = computed(() => query.value?.status?.mode === 'Temporal')
 const task = computed(() => text(query.value?.status?.task))
+const historicalStudy = computed(
+  () =>
+    mode.value === 'TrainingStudy' &&
+    temporal.value &&
+    task.value === 'TemporalLinkPrediction' &&
+    f.historicalLinks,
+)
+const temporalObjective = computed(() => temporalObjectives.some((m) => m.key === f.objective))
 const checkpoints = computed(() => objectivesForRun(task.value))
 const objectives = computed(() =>
-  mode.value === 'TrainingStudy' ? objectivesForTask(task.value) : checkpoints.value,
+  mode.value === 'TrainingStudy'
+    ? objectivesForTask(task.value, historicalStudy.value)
+    : checkpoints.value,
 )
 const checkpoint = computed(() => {
   if (mode.value === 'TrainingStudy' && f.checkpoint !== 'Automatic') return f.checkpoint
+  if (temporalObjective.value || f.independentTemporal) return 'ValidationNdcgAtK'
   return checkpoints.value.includes(f.objective) ? f.objective : 'ValidationLoss'
 })
 const rankingSelection = computed(() =>
@@ -306,14 +320,22 @@ watch(
   { immediate: true },
 )
 watch(
-  [task, mode],
+  [task, mode, historicalStudy],
   ([current]) => {
     if (!current) return
-    if (!objectives.value.includes(f.objective))
+    if (
+      current === 'TemporalLinkPrediction' &&
+      f.independentTemporal &&
+      mode.value === 'TrainingRun'
+    )
+      f.objective = 'ValidationNdcgAtK'
+    else if (!objectives.value.includes(f.objective))
       f.objective =
-        current === 'Regression' && objectives.value.includes('ValidationMae')
-          ? 'ValidationMae'
-          : 'ValidationLoss'
+        temporalObjective.value && supportsRanking(current)
+          ? 'ValidationNdcgAtK'
+          : current === 'Regression' && objectives.value.includes('ValidationMae')
+            ? 'ValidationMae'
+            : 'ValidationLoss'
     if (!checkpoints.value.includes(f.checkpoint)) f.checkpoint = 'Automatic'
     if (!supportsRanking(current)) f.reportRanking = false
     if (current !== 'TemporalLinkPrediction') {
@@ -540,6 +562,7 @@ function build() {
       spec.value = {
         template,
         objective: f.objective,
+        ...(historicalStudy.value ? constraintSettings(f.constraints) : {}),
         seeds: seedList,
         grid: {
           ...(dimensions.length ? { hiddenDimensions: dimensions } : {}),
@@ -684,7 +707,7 @@ onBeforeRouteUpdate((to) => {
               input-id="objective"
               aria-label="Selection objective"
               v-model="f.objective"
-              :disabled="f.independentTemporal"
+              :disabled="f.independentTemporal && mode !== 'TrainingStudy'"
               :options="objectiveChoices(objectives)"
               option-label="label"
               option-value="value"
@@ -693,6 +716,25 @@ onBeforeRouteUpdate((to) => {
               >K comes from the query’s TOP value. NDCG rewards earlier hits. Recall measures how
               many relevant items appear.</small
             >
+            <small
+              v-if="mode === 'TrainingStudy' && task === 'TemporalLinkPrediction'"
+              class="muted"
+            >
+              <template v-if="historicalStudy">
+                Repeat targets have a link at the cutoff. Discovery targets have none. Recall
+                measures hits among relevant targets, precision among recommendations, and share
+                measures the fraction of recommendations in each group. Repeat, discovery and
+                personal frequency comparisons require RANK TOP K with no filter inside the target
+                aggregate.
+                <template v-if="temporalObjective"
+                  >Automatic checkpoint selection uses NDCG@K.</template
+                >
+              </template>
+              <template v-else
+                >Include historical links below to compare repeat and discovery metrics and set
+                study constraints.</template
+              >
+            </small>
           </div>
           <div class="field">
             <label for="seeds"
@@ -889,6 +931,7 @@ onBeforeRouteUpdate((to) => {
               window. Leave off to mask the entire relation.</small
             >
           </div>
+          <StudyConstraints v-if="historicalStudy" v-model="f.constraints" />
         </div>
         <details>
           <summary>Model settings and compute budget</summary>
