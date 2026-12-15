@@ -6,10 +6,14 @@ import type {
   TrainingReportResponse,
 } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { array, field, object, text } from './resources'
+import { constraintMetrics, temporalObjectives } from './study-constraints'
 import { metricColumns, rankingPopulation } from './report-metrics'
 import { axes, coordinate, metricGroup, type TrainingAxis } from './training-diagnostics'
 
 const objectives: Record<string, { label: string; maximize: boolean; keys: string[] }> = {
+  ...Object.fromEntries(
+    temporalObjectives.map(({ key, label }) => [key, { label, maximize: true, keys: [] }]),
+  ),
   ValidationNdcgAtK: { label: 'NDCG@K', maximize: true, keys: ['ndcgatk'] },
   ValidationRecallAtK: { label: 'Recall@K', maximize: true, keys: ['recallatk'] },
   ValidationMae: { label: 'MAE', maximize: false, keys: ['mae', 'secondary'] },
@@ -33,6 +37,18 @@ function number(value: unknown) {
 export function studySelection(study: Resource) {
   const seeds = array(study.spec?.seeds).map(text)
   const objective = objectives[text(study.spec?.objective)]
+  const constraints = array(study.spec?.constraints).map((value) => {
+    const row = object(value)
+    const label = constraintMetrics.find((m) => m.key === row.metric)?.label ?? text(row.metric)
+    const relative = row.baseline === 'PersonalFrequency'
+    const bounds = relative
+      ? '≥ ' + row.minRatio + ' × personal frequency'
+      : [row.min !== undefined ? '≥ ' + row.min : '', row.max !== undefined ? '≤ ' + row.max : '']
+          .filter(Boolean)
+          .join(' and ')
+    return { label, bounds, relative }
+  })
+  const exclusions = array(study.status?.candidateExclusions).map(object)
   const winner = object(study.status?.winner)
   const children = array(study.status?.trials).map(object)
   const planned = array(study.status?.plannedTrials)
@@ -59,6 +75,7 @@ export function studySelection(study: Resource) {
       phase: text(raw.phase) || (index >= children.length ? 'Planned' : 'Pending'),
       failure: text(raw.failureCode),
       score: number(raw.validationScore),
+      constraintScores: array(raw.constraintScores).map(object),
       model: resourceRef(raw.modelRef),
     }
   })
@@ -70,20 +87,32 @@ export function studySelection(study: Resource) {
   const candidates = [...new Set(trials.map((t) => t.candidate))].map((candidate) => {
     const group = trials.filter((t) => t.candidate === candidate)
     const selected = candidate !== undefined && winner.candidateIndex === candidate
-    const scores = seeds.map((seed) => {
+    const members = seeds.map((seed) => {
       const matching = group.filter((t) => t.seed === seed)
       const trial = matching[0]
       return matching.length === 1 && trial?.phase === 'Succeeded' && trial.model
-        ? trial.score
+        ? trial
         : undefined
     })
-    const mean =
-      scores.length && scores.every((v) => v !== undefined)
+    function meanOf(get: (trial: (typeof group)[number]) => number | undefined) {
+      const scores = members.map((trial) => trial && get(trial))
+      return scores.length && scores.every((v) => v !== undefined)
         ? number(scores.reduce((sum, score) => sum + score, 0) / scores.length)
         : undefined
+    }
+    const mean = meanOf((t) => t.score)
     return {
       candidate,
       name: group[0]!.name,
+      complete: members.length > 0 && members.every(Boolean) && members.length === group.length,
+      reasons: array(exclusions.find((item) => item.candidateIndex === candidate)?.reasons).map(
+        text,
+      ),
+      checks: constraints.map((constraint, i) => ({
+        ...constraint,
+        value: meanOf((trial) => number(trial.constraintScores[i]?.value)),
+        baseline: meanOf((trial) => number(trial.constraintScores[i]?.baseline)),
+      })),
       trials: group,
       selected,
       mean: selected ? (number(winner.meanValidationScore) ?? mean) : mean,
@@ -91,6 +120,7 @@ export function studySelection(study: Resource) {
   })
   candidates.sort((a, b) => {
     if (a.selected !== b.selected) return a.selected ? -1 : 1
+    if (Boolean(a.reasons.length) !== Boolean(b.reasons.length)) return a.reasons.length ? 1 : -1
     if (a.mean !== undefined && b.mean !== undefined && objective && a.mean !== b.mean)
       return objective.maximize ? b.mean - a.mean : a.mean - b.mean
     if ((a.mean === undefined) !== (b.mean === undefined)) return a.mean === undefined ? 1 : -1
@@ -98,6 +128,8 @@ export function studySelection(study: Resource) {
   })
   return {
     objective,
+    constraints,
+    noQualifier: object(study.status?.failure).code === 'StudyNoQualifyingCandidate',
     trials,
     candidates,
     seeds,
@@ -200,6 +232,47 @@ export function validationScores(
   )
   const ranking = rankingPopulation(field(validation, 'taskMetrics'), descriptor?.parameters.k)
   return { scores, ranking }
+}
+
+// Derived comparisons use the verified final validation split only. Keep
+// different K values separate, even when histories come from older trainers.
+export function rankingComparisons(
+  reports: { uid: string; ranking?: ReturnType<typeof rankingPopulation> }[],
+  objective: string,
+) {
+  const options = new Map<
+    string,
+    { key: string; label: string; maximize: boolean; scores: Map<string, number> }
+  >()
+  for (const { uid, ranking } of reports) {
+    if (!ranking) continue
+    const { k, temporal } = ranking
+    function add(key: string, label: string, value?: number) {
+      if (key === objective || value === undefined || !Number.isFinite(value)) return
+      const id = 'ranking/' + k + '/' + key
+      if (!options.has(id))
+        options.set(id, {
+          key: id,
+          label: label.replace('@K', '@' + k),
+          maximize: true,
+          scores: new Map(),
+        })
+      options.get(id)!.scores.set(uid, value)
+    }
+    add('nonempty', 'NDCG@K on nonempty rows', ranking.nonempty)
+    if (!temporal) continue
+    add('difference', 'NDCG@K difference vs personal frequency', temporal.difference)
+    add(
+      'lift',
+      'NDCG@K lift over personal frequency (%)',
+      temporal.lift === undefined ? undefined : temporal.lift * 100,
+    )
+    for (const { key, label, group, rate } of temporalObjectives)
+      add(key, label, temporal.model[group][rate])
+    add('repeatHits', 'Repeat hits@K', temporal.model.repeat.hits)
+    add('discoveryHits', 'Discovery hits@K', temporal.model.discovery.hits)
+  }
+  return [...options.values()].filter((m) => m.scores.size >= 2)
 }
 
 export function studyMetrics(summaries: TrainingDiagnosticsSummaryResponse[], objective: string) {

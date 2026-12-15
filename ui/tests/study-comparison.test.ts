@@ -15,6 +15,7 @@ import {
   studySelection,
   validationDescriptors,
   validationScores,
+  rankingComparisons,
 } from '../src/study-comparison'
 import {
   isActiveTraining,
@@ -242,4 +243,59 @@ test('only live run identities can expose logs', () => {
   expect(isActiveTraining(run)).toBe(true)
   expect(isActiveTraining({ ...run, deletionTimestamp: '2026-12-13' })).toBe(false)
   expect(isActiveTraining({ ...run, uid: '' })).toBe(false)
+})
+
+test('exclusions preserve mean scores without fabricating a winner', () => {
+  const study = create(ResourceSchema, {
+    spec: {
+      seeds: ['44', '67'],
+      objective: 'ValidationDiscoveryPrecisionAtK',
+      constraints: [{ metric: 'ValidationNdcgAtK', baseline: 'PersonalFrequency', minRatio: 1 }],
+    },
+    status: {
+      failure: { code: 'StudyNoQualifyingCandidate' },
+      candidateExclusions: [{ candidateIndex: 0, reasons: ['NDCG below personal frequency'] }],
+      trials: [
+        { ...trial(0, '44', 0.8), constraintScores: [{ value: 0.1, baseline: 0.4 }] },
+        { ...trial(0, '67', 0.4), constraintScores: [{ value: 0.3, baseline: 0.2 }] },
+      ],
+    },
+  })
+  const result = studySelection(study)
+  expect(result.noQualifier).toBe(true)
+  expect(result.objective).toMatchObject({ label: 'Discovery precision@K', maximize: true })
+  expect(result.model).toBeUndefined()
+  const group = result.candidates[0]!
+  expect(group.selected).toBe(false)
+  expect(group.mean).toBeCloseTo(0.6)
+  expect(group.checks[0]?.value).toBeCloseTo(0.2)
+  expect(group.checks[0]?.baseline).toBeCloseTo(0.3)
+  expect(group.reasons).toEqual(['NDCG below personal frequency'])
+})
+
+test('temporal comparisons keep K values separate and omit undefined ratios', () => {
+  const group = { relevant: 2, recommended: 2, hits: 1, precision: 0.5, recall: 0.5, share: 1 }
+  const model = { repeat: group, discovery: { ...group, precision: undefined } }
+  const ranking = {
+    k: 5,
+    rows: 2,
+    nonemptyRows: 1,
+    rate: 0.5,
+    overall: 0.1,
+    nonempty: 0.2,
+    temporal: { model, baseline: model, ndcgAtK: 0, difference: 0.1, lift: undefined },
+  }
+  const reports = [
+    { uid: 'a', ranking },
+    { uid: 'b', ranking: { ...ranking, k: 10 } },
+  ]
+  const objective = 'ValidationRepeatRecallAtK'
+  expect(rankingComparisons(reports, objective)).toEqual([])
+  const options = rankingComparisons([...reports, { uid: 'c', ranking }], objective)
+  const labels = options.map((item) => item.label)
+  expect(labels).toContain('Repeat precision@5')
+  expect(labels).not.toContain('Discovery precision@5')
+  expect(labels).not.toContain('Repeat recall@5')
+  expect(labels).toContain('NDCG@5 difference vs personal frequency')
+  expect(labels.join(' ')).not.toContain('lift')
 })

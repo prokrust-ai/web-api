@@ -121,6 +121,16 @@ async function fixture(
           rows: 40,
           nonemptyRows: 10,
           hits: 5,
+          temporal: {
+            repeat: { relevant: 8, recommended: 10, hits: 4 },
+            discovery: { relevant: 2, recommended: 10, hits: 1 },
+            personalFrequency: {
+              version: 1,
+              ndcgAtK: 0.05,
+              repeat: { relevant: 8, recommended: 20, hits: 3 },
+              discovery: { relevant: 2, recommended: 0, hits: 0 },
+            },
+          },
           expectedRandomHits: 0.5,
           liftOverRandom: 10,
           recallAtKNonempty: 0.5,
@@ -683,6 +693,14 @@ for (const mode of ['Full', 'ValidationOnly']) {
     await expect(summary.getByText('5 hits · 0.5 expected at random')).toBeVisible()
     await expect(summary.getByText('1 of 10', { exact: true })).toBeVisible()
     await expect(summary.getByRole('definition').filter({ hasText: '50%' })).toBeVisible()
+    await expect(
+      summary.getByText('NDCG lift over personal frequency').locator('..'),
+    ).toContainText('60%')
+    const groups = summary.getByRole('region', { name: 'Validation repeat and discovery' })
+    await expect(groups.getByRole('row', { name: /Repeat Model/ })).toContainText('40%')
+    await expect(groups.getByRole('row', { name: /Discovery Personal frequency/ })).toContainText(
+      'Unavailable',
+    )
     await summary.getByText('Breakdown by source history').click()
     await expect(summary.getByRole('row', { name: /New to evaluation/ })).toContainText(
       'Unavailable',

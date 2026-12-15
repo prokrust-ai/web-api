@@ -1,4 +1,5 @@
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+import { maxConstraints, newConstraint } from './study-constraints'
 import { field, text } from './resources'
 import { neutralExpertProfile, signalKeys, type ExpertProfile } from './training-options'
 export const workspaceDraftPrefix = 'prokrust.workspaceDraft.v2.'
@@ -8,6 +9,7 @@ const fields = [
   'snapshot',
   'snapshotKind',
   'objective',
+  'constraints',
   'checkpoint',
   'validationInterval',
   'minDelta',
@@ -116,6 +118,18 @@ function selectForm(value: unknown) {
         ['Uniform', 'MixedHard', 'UniformEligible', 'Stratified'].includes(v)
       )
         form[name] = v
+    } else if (name === 'constraints') {
+      if (Array.isArray(v) && v.length <= maxConstraints)
+        form[name] = v.map((item) => {
+          const src = record(item)
+          const row = newConstraint()
+          row.relative = src.relative === true
+          for (const key of ['metric', 'min', 'max', 'minRatio'] as const) {
+            const raw = src[key]
+            if (typeof raw === 'string' && raw.length <= 128) row[key] = raw
+          }
+          return row
+        })
     } else if (name === 'expertProfiles') {
       if (Array.isArray(v) && v.length && v.length <= 16) {
         form[name] = v.map((value) => {

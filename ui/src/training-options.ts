@@ -1,3 +1,4 @@
+import { temporalObjectives } from './study-constraints'
 import type { JsonObject } from '@bufbuild/protobuf'
 
 export function supportsRanking(task: string) {
@@ -9,11 +10,13 @@ const rankingObjectives = ['ValidationNdcgAtK', 'ValidationRecallAtK']
 export function objectiveLabel(value: string) {
   if (value === 'ValidationNdcgAtK') return 'NDCG@K'
   if (value === 'ValidationRecallAtK') return 'Recall@K'
-  return value
+  return temporalObjectives.find((m) => m.key === value)?.label ?? value
 }
 
 /** Study objectives accepted by the operator for each resolved prediction task. */
-export function objectivesForTask(task: string): string[] {
+export function objectivesForTask(task: string, historicalLinks = false): string[] {
+  if (task === 'TemporalLinkPrediction' && historicalLinks)
+    return ['ValidationLoss', ...rankingObjectives, ...temporalObjectives.map((m) => m.key)]
   if (task === 'Regression' || task === 'Forecast')
     return ['ValidationLoss', 'ValidationMae', 'ValidationMse']
   if (task === 'BinaryClassification' || task === 'MulticlassClassification')

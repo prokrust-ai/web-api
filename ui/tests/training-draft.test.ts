@@ -182,3 +182,23 @@ describe('noncredential namespace training drafts', () => {
     expect(readTrainingDraft('team-a', memory)).toBeUndefined()
   })
 })
+
+test('study constraints survive a draft round trip using only form fields', () => {
+  const memory = store()
+  const rule = {
+    metric: 'ValidationRepeatShareAtK',
+    relative: false,
+    min: '0.4',
+    max: '',
+    minRatio: '',
+  }
+  writeTrainingDraft(
+    'team-a',
+    {
+      mode: 'TrainingStudy',
+      form: { constraints: [{ ...rule, unknownField: 'discarded' }] },
+    },
+    memory,
+  )
+  expect(readTrainingDraft('team-a', memory)?.form.constraints).toEqual([rule])
+})

@@ -1836,6 +1836,34 @@ async fn verified_training_report(
 
 // Reports may outlive the training job. Check the aggregates as well as the
 // serialized types before exposing counts or derived ratios in the UI.
+fn valid_temporal_ranking(
+    d: &prokrust_contracts::RankingDiagnosticsV2,
+    t: &prokrust_contracts::TemporalRankingV2,
+) -> bool {
+    use prokrust_contracts::MAX_SAFE_JSON_INTEGER as MAX;
+    let baseline = &t.personal_frequency;
+    let groups = [
+        &t.repeat,
+        &t.discovery,
+        &baseline.repeat,
+        &baseline.discovery,
+    ];
+    baseline.version == 1
+        && (0.0..=1.0).contains(&baseline.ndcg_at_k)
+        && groups.iter().all(|g| {
+            g.relevant <= MAX && g.recommended <= MAX && g.hits <= g.relevant.min(g.recommended)
+        })
+        && t.repeat.relevant == baseline.repeat.relevant
+        && t.discovery.relevant == baseline.discovery.relevant
+        && t.repeat.relevant + t.discovery.relevant >= d.nonempty_rows
+        && t.repeat.hits + t.discovery.hits == d.hits
+        && baseline.repeat.recommended + baseline.discovery.recommended
+            <= d.rows.saturating_mul(d.k.into())
+        && t.repeat.recommended + t.discovery.recommended <= d.rows.saturating_mul(d.k.into())
+        && baseline.repeat.hits + baseline.discovery.hits
+            <= d.nonempty_rows.saturating_mul(d.k.into())
+}
+
 fn valid_ranking_diagnostics(value: &Value) -> bool {
     use prokrust_contracts::MAX_SAFE_JSON_INTEGER as MAX;
     use prokrust_contracts::RankingDiagnosticsV2;
@@ -1879,6 +1907,9 @@ fn valid_ranking_diagnostics(value: &Value) -> bool {
         && cohorts.iter().map(|c| c.rows).sum::<u64>() == d.rows
         && cohorts.iter().map(|c| c.nonempty_rows).sum::<u64>() == d.nonempty_rows
         && cohorts.iter().map(|c| c.hits).sum::<u64>() == d.hits
+        && d.temporal
+            .as_ref()
+            .is_none_or(|t| valid_temporal_ranking(&d, t))
 }
 
 fn valid_task_metrics(value: &Value) -> bool {
@@ -4746,6 +4777,29 @@ mod tests {
             let mut invalid = d.clone();
             invalid[key] = bad;
             assert!(!valid_ranking_diagnostics(&invalid));
+        }
+        let repeat = json!({"relevant":2, "recommended":2, "hits":1});
+        let discovery = json!({"relevant":0, "recommended":3, "hits":0});
+        d["temporal"] = json!({
+            "repeat":repeat,"discovery":discovery,
+            "personalFrequency":{"version":1,"ndcgAtK":0.0,
+                "repeat":{"hits":0,"recommended":2,"relevant":2},"discovery":discovery}
+        });
+        assert!(valid_ranking_diagnostics(&d));
+        for (path, value) in [
+            ("/repeat/hits", json!(0)),
+            ("/repeat/relevant", json!(0)),
+            ("/repeat/recommended", json!(0)),
+            ("/discovery/recommended", json!(u64::MAX)),
+            ("/personalFrequency/ndcgAtK", json!(1.01)),
+            ("/personalFrequency/version", json!(2)),
+            ("/personalFrequency/repeat/relevant", json!(1)),
+            ("/personalFrequency/discovery/hits", json!(1)),
+            ("/personalFrequency/discovery/recommended", json!(99)),
+        ] {
+            let mut invalid = d.clone();
+            *invalid["temporal"].pointer_mut(path).unwrap() = value;
+            assert!(!valid_ranking_diagnostics(&invalid), "{path}");
         }
         d["cohorts"]["newSource"]["recallAtKNonempty"] = json!(1.01);
         assert!(!valid_ranking_diagnostics(&d));
