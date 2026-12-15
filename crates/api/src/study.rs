@@ -140,7 +140,7 @@ impl TrainingStudyGrid {
     validation = "(has(self.anchors) && self.split.type == 'TemporalRatio') || (!has(self.anchors) && self.split.type == 'HashRatio')"
 )]
 #[x_kube(
-    validation = "!has(self.model.family) || self.model.family != 'IndependentTemporalV1' || (!('nvidia.com/gpu' in self.resources.requests) && (!has(self.resources.limits) || !('nvidia.com/gpu' in self.resources.limits)))"
+    validation = "!has(self.model.family) || self.model.family != 'IndependentTemporalV1' || (!('nvidia.com/gpu' in self.resources.requests) && (!has(self.resources.limits) || !('nvidia.com/gpu' in self.resources.limits))) || ('nvidia.com/gpu' in self.resources.requests && has(self.resources.limits) && 'nvidia.com/gpu' in self.resources.limits && self.resources.requests['nvidia.com/gpu'] == '1' && self.resources.limits['nvidia.com/gpu'] == '1' && (!has(self.cpuWorkers) || self.cpuWorkers == 1) && has(self.model.linkTraining) && has(self.model.linkTraining.experts) && (!has(self.model.linkTraining.experts.discovery) || self.model.linkTraining.experts.discovery > 0.0))"
 )]
 pub struct TrainingStudyTemplate {
     /// Selects an approved trainer template for the TrainingRuns created by this study. Set
@@ -318,6 +318,9 @@ impl StudyConstraint {
 )]
 #[x_kube(
     validation = "!has(self.template.model.family) || self.template.model.family != 'IndependentTemporalV1' || ((!has(self.grid.validationMetrics) || self.grid.validationMetrics.all(m, m == 'NdcgAtK')) && (!has(self.grid.expertPlans) || self.grid.expertPlans.all(p, has(p.repeat) || has(p.discovery) || has(p.seasonality))))"
+)]
+#[x_kube(
+    validation = "!has(self.template.model.family) || self.template.model.family != 'IndependentTemporalV1' || !('nvidia.com/gpu' in self.template.resources.requests) || !has(self.grid.expertPlans) || self.grid.expertPlans.all(profile, !has(profile.discovery) || profile.discovery > 0.0)"
 )]
 #[x_kube(
     validation = "((!has(self.constraints) || self.constraints.size() == 0) && self.objective in ['ValidationMae', 'ValidationMse', 'ValidationLoss', 'ValidationAccuracy', 'ValidationNdcgAtK', 'ValidationRecallAtK']) || (has(self.template.anchors) && has(self.template.model.relationVisibility) && self.template.model.relationVisibility.targetRelation == 'HistoricalOnly')"

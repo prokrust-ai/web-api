@@ -377,4 +377,19 @@ fn independent_fit_is_explicit_and_requires_compatible_controls() {
     assert!(valid.validate_family(&resources, true).is_err());
     resources.requests = resources.limits.take().unwrap();
     assert!(valid.validate_family(&resources, true).is_err());
+    resources.limits = Some(resources.requests.clone());
+    valid.validate_family(&resources, true).unwrap();
+    wire["linkTraining"]["experts"] = json!({"repeat":1});
+    let implicit: TrainingModel = serde_json::from_value(wire.clone()).unwrap();
+    implicit.validate_family(&resources, true).unwrap();
+    wire["linkTraining"]["experts"]["discovery"] = json!(0);
+    let repeat_only: TrainingModel = serde_json::from_value(wire).unwrap();
+    assert!(repeat_only.validate_family(&resources, true).is_err());
+    resources.limits = Some([("nvidia.com/gpu".into(), "2".into())].into());
+    assert!(valid.validate_family(&resources, true).is_err());
+    resources.requests = resources.limits.clone().unwrap();
+    assert!(valid.validate_family(&resources, true).is_err());
+    resources.requests.clear();
+    resources.limits = None;
+    repeat_only.validate_family(&resources, true).unwrap();
 }
