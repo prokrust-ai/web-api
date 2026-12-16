@@ -53,13 +53,56 @@ function producerKind(kind: string | undefined): kind is ProducerKind {
   return kind === 'TrainingStudy' || kind === 'TrainingRun' || kind === 'Model'
 }
 
-/**
- * Scope listed resources to a selected query in its namespace, preserving list order.
- * Controller pins and exact child references take precedence. Standalone TrainingRuns
- * expose only a query name, so creation order can establish intent for the current
- * query UID but cannot verify the revision used by the run. History can span
- * revisions of that query. Matching content alone never establishes lineage.
- */
+// A missing pin permits legacy inference. Conflicting evidence never does.
+// Revisions are part of one query history, so compare identities, not content.
+export function queryParent(kind: Kind, resource: Resource) {
+  if (!['TrainingStudy', 'TrainingRun', 'Model', 'PredictionRun'].includes(kind)) return
+  const annotated = resource.annotations['ml.prokrust.ai/query-ref']
+  const label = resource.labels['ml.prokrust.ai/query-uid']
+  const statusPin =
+    kind === 'TrainingStudy'
+      ? field(resource.status, 'pinnedInputs.query')
+      : kind === 'Model'
+        ? field(resource.status, 'trainingQueryRef')
+        : undefined
+  if (annotated === undefined && statusPin == null) return label === undefined ? undefined : null
+  let reference = statusPin
+  if (annotated !== undefined) {
+    try {
+      reference = JSON.parse(annotated)
+    } catch {
+      return null
+    }
+    const generation = field(reference, 'generation')
+    const digest = stringAt(reference, 'semanticDigest')
+    if (
+      !label ||
+      typeof generation !== 'number' ||
+      !Number.isSafeInteger(generation) ||
+      generation < 1 ||
+      !digest ||
+      !/^sha256:[0-9a-f]{64}$/.test(digest)
+    )
+      return null
+  }
+  const { name, uid } = pin(reference)
+  const path = kind === 'TrainingStudy' ? 'template.queryRef.name' : 'queryRef.name'
+  const intended = stringAt(resource.spec, path)
+  if (!name || !uid || (label !== undefined && label !== uid) || (intended && intended !== name))
+    return null
+  if (
+    statusPin != null &&
+    (stringAt(statusPin, 'uid') !== uid || stringAt(statusPin, 'name') !== name)
+  )
+    return null
+  return { name, uid }
+}
+
+function matchesParent(parent: ReturnType<typeof queryParent>, query: Resource) {
+  return parent?.uid === query.uid && parent.name === query.name
+}
+
+/** Scope listed resources to one namespace and query UID, preserving list order. */
 export function queryResources(query: Resource, resources: ResourceLists): ResourceLists {
   if (!query.namespace || !query.name || !query.uid) return {}
 
@@ -72,20 +115,13 @@ export function queryResources(query: Resource, resources: ResourceLists): Resou
 
   const studies = rows('TrainingStudy')
   const scopedStudies = studies.filter((study) => {
-    const queryPin = field(study.status, 'pinnedInputs.query')
-    if (!queryPin) {
-      return (
-        !field(study.status, 'pinnedInputs') &&
-        !array(field(study.status, 'trials')).length &&
-        pending(study) &&
-        sameQueryIntent(study, 'template.queryRef.name')
-      )
-    }
-    const intendedName = stringAt(study.spec, 'template.queryRef.name')
+    const parent = queryParent('TrainingStudy', study)
+    if (parent !== undefined) return matchesParent(parent, query)
     return (
-      stringAt(queryPin, 'uid') === query.uid &&
-      stringAt(queryPin, 'name') === query.name &&
-      (!intendedName || intendedName === query.name)
+      !field(study.status, 'pinnedInputs') &&
+      !array(field(study.status, 'trials')).length &&
+      pending(study) &&
+      sameQueryIntent(study, 'template.queryRef.name')
     )
   })
   const studiesByUid = new Map(studies.map((study) => [study.uid, study]))
@@ -108,6 +144,8 @@ export function queryResources(query: Resource, resources: ResourceLists): Resou
 
   const runs = rows('TrainingRun')
   const scopedRuns = runs.filter((run) => {
+    const parent = queryParent('TrainingRun', run)
+    if (parent !== undefined && !matchesParent(parent, query)) return false
     const studyUid = run.annotations['ml.prokrust.ai/training-study-uid']
     const labeledStudyUid = run.labels['ml.prokrust.ai/training-study-uid']
     if (studyUid && labeledStudyUid && studyUid !== labeledStudyUid) return false
@@ -123,6 +161,8 @@ export function queryResources(query: Resource, resources: ResourceLists): Resou
     }
     if (ownerUid) {
       const study = studiesByUid.get(ownerUid)
+      // A trial with an exact query binding can outlive its study.
+      if (parent) return !study || scopedStudyUids.has(ownerUid)
       return Boolean(
         study &&
         scopedStudyUids.has(ownerUid) &&
@@ -131,7 +171,7 @@ export function queryResources(query: Resource, resources: ResourceLists): Resou
         sameQueryIntent(run, 'queryRef.name'),
       )
     }
-    return sameQueryIntent(run, 'queryRef.name')
+    return Boolean(parent) || sameQueryIntent(run, 'queryRef.name')
   })
   const scopedRunUids = new Set(scopedRuns.map((run) => run.uid))
   const runsByName = new Map(runs.map((run) => [run.name, run]))
@@ -143,12 +183,13 @@ export function queryResources(query: Resource, resources: ResourceLists): Resou
     const run = runsByName.get(name)
     const owners = trialOwners.get(`${name}/${uid}`)
     const exactRun = run?.uid === uid ? run : undefined
-    const frozenQuery = field(model.status, 'trainingQueryRef')
-    const linked = frozenQuery
-      ? stringAt(frozenQuery, 'name') === query.name && stringAt(frozenQuery, 'uid') === query.uid
-      : run
-        ? Boolean(exactRun && scopedRunUids.has(uid))
-        : owners && [...owners].every((owner) => scopedStudyUids.has(owner))
+    const parent = queryParent('Model', model)
+    const linked =
+      parent !== undefined
+        ? matchesParent(parent, query)
+        : run
+          ? Boolean(exactRun && scopedRunUids.has(uid))
+          : owners && [...owners].every((owner) => scopedStudyUids.has(owner))
     return (
       linked &&
       !conflicts(pin(field(exactRun?.status, 'outputs.model')), {
@@ -267,7 +308,13 @@ export function queryResources(query: Resource, resources: ResourceLists): Resou
 
   return {
     ...scoped,
-    PredictionRun: rows('PredictionRun').filter(sourceMatches),
+    PredictionRun: rows('PredictionRun').filter((prediction) => {
+      const parent = queryParent('PredictionRun', prediction)
+      if (parent !== undefined) return matchesParent(parent, query)
+      // An explicit scoring query can differ from the model's training query.
+      if (field(prediction.spec, 'queryRef')) return sameQueryIntent(prediction, 'queryRef.name')
+      return sourceMatches(prediction)
+    }),
     InferenceEndpoint: rows('InferenceEndpoint').filter(sourceMatches),
   }
 }

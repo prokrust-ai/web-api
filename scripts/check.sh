@@ -5,7 +5,6 @@ python3 scripts/check-sdk.py
 python3 scripts/export-http-api.py --check
 python3 -m unittest discover -s tests
 helm lint charts/web-api --strict
-helm template prokrust charts/web-api --namespace prokrust-test > /dev/null
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked

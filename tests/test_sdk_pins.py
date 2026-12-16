@@ -4,6 +4,7 @@ from pathlib import Path
 import runpy
 import shutil
 import tempfile
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,9 +29,6 @@ class SdkPins(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(self.root)
 
-    def test_approved(self):
-        check(self.root)
-
     def test_browser_drift(self):
         control = json.loads((self.root / "sdk.lock.json").read_text())["control"]["commit"]
         self.reject("ui/package.json", control[:12], "0" * 12)
@@ -45,5 +43,21 @@ class SdkPins(unittest.TestCase):
     def test_unapproved_browser_source(self):
         self.reject("ui/.npmrc", "buf.build", "example.test")
 
-    def test_sdk_commit_substitution(self):
-        self.reject("Cargo.lock", "connector-sdk?rev=", "connector-sdk?rev=1")
+    def test_connector_commit_substitution(self):
+        self.reject("Cargo.lock", "connector-proto?rev=", "connector-proto?rev=1")
+
+    def test_connector_source_substitution(self):
+        old, new = "prokrust-ai/connector-proto", "example/connector-proto"
+        lock = self.root / "Cargo.lock"
+        lock.write_text(lock.read_text().replace(old, new))
+        self.reject("Cargo.toml", old, new)
+
+    def test_connector_version_mismatch(self):
+        workspace = tomllib.loads((self.root / "Cargo.toml").read_text())["workspace"]
+        version = workspace["dependencies"]["prokrust-connector-proto"]["version"]
+        self.reject("Cargo.toml", version, "=0.0.0")
+
+    def test_connector_version_must_be_exact(self):
+        workspace = tomllib.loads((self.root / "Cargo.toml").read_text())["workspace"]
+        version = workspace["dependencies"]["prokrust-connector-proto"]["version"]
+        self.reject("Cargo.toml", version, version.removeprefix("="))

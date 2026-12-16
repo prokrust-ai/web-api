@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { mockApi, resource, signIn, navigate } from './mock-api'
 
-test('selecting a prediction guards the open draft before hiding it', async ({ page }) => {
+test('returning to Predictions guards the open draft before hiding it', async ({ page }) => {
   const mock = await mockApi(page)
   const query = mock.records.PredictionQuery![0]!
   const run = resource('query-run', { queryRef: { name: query.name } })
@@ -16,18 +16,21 @@ test('selecting a prediction guards the open draft before hiding it', async ({ p
   await signIn(page)
   await page.getByRole('link', { name: 'Queries', exact: true }).click()
   await page.getByRole('button', { name: query.name, exact: true }).click()
-  await page
+  const predictions = page
     .getByRole('navigation', { name: 'Query navigation' })
-    .getByRole('link', { name: 'Predictions' })
-    .click()
+    .getByRole('link', { name: 'Predictions', exact: true })
+  await predictions.click()
   await page.getByRole('button', { name: 'New prediction', exact: true }).click()
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('unsaved-prediction')
+  await expect(predictions).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: /^New (training|prediction)$/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Back to predictions' })).toHaveCount(0)
   let prompted = 0
   page.once('dialog', async (dialog) => {
     prompted++
     await dialog.dismiss()
   })
-  await page.getByRole('button', { name: prediction.name, exact: true }).click()
+  await predictions.click()
   expect(prompted).toBe(1)
   await expect(page).toHaveURL(/create=1/)
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
@@ -37,9 +40,11 @@ test('selecting a prediction guards the open draft before hiding it', async ({ p
     prompted++
     await dialog.accept()
   })
-  await page.getByRole('button', { name: prediction.name, exact: true }).click()
+  await predictions.click()
   expect(prompted).toBe(2)
+  await page.getByRole('button', { name: prediction.name, exact: true }).click()
   await expect(page.getByRole('heading', { name: prediction.name, exact: true })).toBeVisible()
+  await predictions.click()
   await page.getByRole('button', { name: 'New prediction', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeEmpty()
 })
@@ -52,12 +57,14 @@ test('scoped training draft retains its chosen objective on reopening', async ({
   await page.getByRole('link', { name: 'Queries', exact: true }).click()
   await page.getByRole('button', { name: query.name, exact: true }).click()
   const nav = page.getByRole('navigation', { name: 'Query navigation' })
-  await nav.getByRole('link', { name: 'Runs' }).click()
+  await nav.getByRole('link', { name: 'Training' }).click()
   await page.getByRole('button', { name: 'New training', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: 'Selection objective' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^New (training|prediction)$/ })).toHaveCount(0)
   await page.getByRole('combobox', { name: 'Selection objective' }).click()
   await page.getByRole('option', { name: 'ValidationMse' }).click()
   await nav.getByRole('link', { name: 'Models' }).click()
-  await nav.getByRole('link', { name: 'Runs' }).click()
+  await nav.getByRole('link', { name: 'Training' }).click()
   await page.getByRole('button', { name: 'New training', exact: true }).click()
   await expect(page.getByRole('combobox', { name: 'Selection objective' })).toContainText(
     'ValidationMse',
@@ -74,6 +81,7 @@ test('changing query identity on the same route protects an unsaved definition',
   await signIn(page)
   await page.getByRole('link', { name: 'Queries', exact: true }).click()
   await page.getByRole('button', { name: first.name, exact: true }).click()
+  await page.getByRole('link', { name: 'Definition', exact: true }).click()
   const editor = page.getByRole('textbox', { name: 'Prediction Query Language', exact: true })
   await editor.fill('PREDICT unsaved')
   let prompts = 0
@@ -134,4 +142,36 @@ test('query predictions accept future model intent and reject existing unrelated
   const spec = mock.calls.find((call) => call.method === 'CreatePredictionRun')!.body.spec
   expect(spec.modelSource).toEqual({ kind: 'TrainingRun', name: 'future-run' })
   expect(spec.graphSnapshotSource).toEqual({ kind: 'GraphSnapshot', name: 'future-snapshot' })
+})
+
+test('query title updates and detail refresh preserve the PQL draft and technical identity', async ({
+  page,
+}) => {
+  const mock = await mockApi(page)
+  const query = mock.records.PredictionQuery![0]!
+  await page.route('**/prokrust.api.v1alpha1.CatalogService/SetResourceTitle', (route) => {
+    const body = route.request().postDataJSON()
+    expect(body).toMatchObject({
+      kind: 'PredictionQuery',
+      name: query.name,
+      uid: query.uid,
+      resourceVersion: '1',
+    })
+    Object.assign(query, { resourceVersion: '2', annotations: { 'prokrust.ai/title': body.title } })
+    return route.fulfill({ json: query })
+  })
+  await signIn(page)
+  await navigate(page, '/queries/' + query.name + '/definition?queryUid=' + query.uid)
+  const editor = page.getByRole('textbox', { name: 'Prediction Query Language', exact: true })
+  await editor.fill('PREDICT unsaved.amount')
+  await page.getByRole('button', { name: 'Edit title for ' + query.name }).click()
+  await page.getByLabel('Display title').fill('Forecast revenue')
+  await page.getByRole('button', { name: 'Save title', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Forecast revenue', level: 1 })).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh details' }).click()
+  await expect(page.getByRole('textbox', { name: 'Query name', exact: true })).toHaveValue(
+    query.name,
+  )
+  await expect(editor).toHaveValue('PREDICT unsaved.amount')
+  await expect(page.getByRole('button', { name: 'Review query' })).toBeEnabled()
 })

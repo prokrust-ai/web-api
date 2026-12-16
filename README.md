@@ -37,6 +37,30 @@ sessions over HTTPS with the configured origin. See [authentication and
 RBAC](docs/oidc-access.md). For UI development, [run Vite](ui/README.md#run-locally)
 with the API as its proxy target.
 
+## Delete a prediction query
+
+Deploy the matching Operator and its query admission webhook before enabling
+query deletion. In the query's **Delete** dialog, review the exact resource
+names, active runs and blockers. Ordinary deletion requires an empty query.
+To cancel active runs and remove all listed records, select **Also delete all
+dependent resources** and type the query name. This keeps shared snapshots,
+source data and external artifact bytes.
+
+For Connect clients, call `ReviewDeletion` with the query UID. Only submit a
+cascade when `queryCascade.allowed` is true. Copy the reviewed resource
+version and the entire `queryCascade.children` list into the query deletion
+request. Supply a unique `queryCascade.requestId` of 8 to 64 characters and
+reuse it if the request is interrupted. Never infer deletion targets from a
+name or label. Models follow their training query. Predictions follow the
+explicit scoring query when supplied and otherwise the model's training query.
+
+The caller must be able to read the workspace inventory, patch and delete
+the query, and delete every target. Resolve external consumers such as serving
+endpoints first. The Operator rechecks the inventory, waits for run cleanup
+and removes the query last. Inspect `ml.prokrust.ai/query-cascade-progress`
+on the query for progress or blockers. An accepted request can continue
+after the browser closes.
+
 ## Build the container
 
 ```sh
@@ -50,6 +74,16 @@ The Dockerfile also provides `debug-symbols`, `build-metrics` and
 `build-output` targets. The [Web API chart](charts/web-api/README.md)
 is embedded in Prokrust System. A development image carries no official
 release signature.
+
+## Releases
+
+To cut a release candidate, merge `main` into `pre-release` through a pull
+request using a merge commit. For a stable release, merge `main` into
+`release` the same way. [Promotion](.github/workflows/promote.yml) tags
+the tested `main` commit. [Publication](.github/workflows/publish.yml) uses
+one tag for the GitHub Release, the combined API and UI image and the signed
+[Web API chart](charts/web-api/README.md). System selects its own pinned
+version of that chart.
 
 ## Source and contracts
 
@@ -65,14 +99,16 @@ release signature.
 
 Both browser and API use generated SDKs from
 [control](https://buf.build/prokrust/control). The Rust client
-uses the [connector SDK](https://github.com/prokrust-ai/connector-sdk)
+uses [prokrust-connector-proto](https://github.com/prokrust-ai/connector-proto)
 for the [connector](https://buf.build/prokrust/connector) wire
 types, canonical encoding and runtime identities.
 `Cargo.lock` and `ui/pnpm-lock.yaml` pin public downloads.
 When updating a schema, record the full Buf commit in
 [sdk.lock.json](sdk.lock.json), update the affected clients and refresh
-the package lockfiles. Run `python3 scripts/check-sdk.py` to check
-schema revisions, package origins and the connector SDK commit.
+the package lockfiles. For connector changes, pin the corresponding
+`prokrust-connector-proto` crate version and full Git commit in
+[Cargo.toml](Cargo.toml). Run `python3 scripts/check-sdk.py` to check
+schema revisions, package origins and the connector protocol pin.
 
 [OpenAPI](contracts/http/openapi.json) describes the native HTTP routes.
 Check the documented operations against the source with

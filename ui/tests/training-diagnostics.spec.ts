@@ -115,11 +115,22 @@ async function fixture(
       ...split,
       taskMetrics: {
         recallAtK: 0.125,
+        ndcgAtK: 0.08,
         rankingDiagnostics: {
           k: 10,
           rows: 40,
           nonemptyRows: 10,
           hits: 5,
+          temporal: {
+            repeat: { relevant: 8, recommended: 10, hits: 4 },
+            discovery: { relevant: 2, recommended: 10, hits: 1 },
+            personalFrequency: {
+              version: 1,
+              ndcgAtK: 0.05,
+              repeat: { relevant: 8, recommended: 20, hits: 3 },
+              discovery: { relevant: 2, recommended: 0, hits: 0 },
+            },
+          },
           expectedRandomHits: 0.5,
           liftOverRandom: 10,
           recallAtKNonempty: 0.5,
@@ -385,6 +396,37 @@ for (const kind of ['TrainingRun', 'Model'] as const) {
   })
 }
 
+for (const width of [1440, 390]) {
+  test(`run tabs stay in place when switching views at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await fixture(page)
+    await page.goto('/ui' + runs)
+    const navigation = page.getByRole('navigation', { name: 'Training run detail navigation' })
+    const positions = () =>
+      navigation.getByRole('link').evaluateAll((links) =>
+        links.map((link) => {
+          const { x, y, width, height } = link.getBoundingClientRect()
+          return { x, y, width, height }
+        }),
+      )
+    const diagnostics = page.getByText('6 of 12 epochs complete')
+    await expect(diagnostics).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const initial = await positions()
+    for (const [name, content] of [
+      ['Details', page.getByText('Resource specification and status', { exact: true })],
+      ['Live logs', page.getByRole('heading', { name: 'Live Pod logs' })],
+      ['Charts', diagnostics],
+    ] as const) {
+      const tab = navigation.getByRole('link', { name, exact: true })
+      await tab.click()
+      await expect(tab).toHaveAttribute('aria-current', 'page')
+      await expect(content).toBeVisible()
+      expect(await positions(), name).toEqual(initial)
+    }
+  })
+}
+
 test('live history follows committed revisions, preserves range on reload and exports raw records', async ({
   page,
 }, info) => {
@@ -473,6 +515,9 @@ test('completed and interrupted histories render in the same view, including ret
   await expect(page.getByRole('rowheader', { name: 'Validation', exact: true })).toBeVisible()
   await expect(page.getByText('Test evaluation not run for this trial.')).toBeVisible()
   await expect(page.getByRole('rowheader', { name: 'Test', exact: true })).toHaveCount(0)
+  const refresh = page.getByRole('button', { name: 'Refresh report', exact: true })
+  await expect(refresh).toHaveText('Refresh report')
+  await expect(refresh.locator('svg')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('completed-desktop.png'), fullPage: true })
 
   await page.getByLabel('Attempt', { exact: true }).selectOption('attempt-1')
@@ -487,9 +532,11 @@ test('completed and interrupted histories render in the same view, including ret
   model.status.trainingQueryRef = { name: 'existing-query', uid: 'existing-query-uid' }
   model.spec.trainingRunRef = { name: run.name, uid: run.uid }
   records.TrainingRun = []
-  await navigate(page, `${queryPath}/models?queryUid=existing-query-uid`)
-  await page.getByRole('button', { name: model.name, exact: true }).click()
-  await page.getByRole('link', { name: 'Training diagnostics', exact: true }).click()
+  await navigate(
+    page,
+    `${queryPath}/models/${model.name}?queryUid=existing-query-uid&uid=${model.uid}`,
+  )
+  await page.getByRole('link', { name: 'Training history', exact: true }).click()
   const validation = page.getByRole('img', { name: /Validation log loss by epoch/ })
   const online = page.getByRole('img', { name: /Online training objective by epoch/ })
   await canvasDrawn(validation)
@@ -638,10 +685,22 @@ for (const mode of ['Full', 'ValidationOnly']) {
     current.evaluationMode = mode
     await page.goto('/ui' + runs)
     const summary = page.getByRole('region', { name: 'Validation ranking diagnostics' })
+    await expect(summary.getByText('Positive-label rate').locator('..')).toContainText('25%')
+    await expect(summary.getByText('10 of 40 rows', { exact: true })).toBeVisible()
+    await expect(summary.getByText('NDCG@10 on all rows').locator('..')).toContainText('0.08')
+    await expect(summary.getByText('NDCG@10 on nonempty rows').locator('..')).toContainText('0.32')
     await expect(summary.getByText('10×', { exact: true })).toBeVisible()
     await expect(summary.getByText('5 hits · 0.5 expected at random')).toBeVisible()
     await expect(summary.getByText('1 of 10', { exact: true })).toBeVisible()
     await expect(summary.getByRole('definition').filter({ hasText: '50%' })).toBeVisible()
+    await expect(
+      summary.getByText('NDCG lift over personal frequency').locator('..'),
+    ).toContainText('60%')
+    const groups = summary.getByRole('region', { name: 'Validation repeat and discovery' })
+    await expect(groups.getByRole('row', { name: /Repeat Model/ })).toContainText('40%')
+    await expect(groups.getByRole('row', { name: /Discovery Personal frequency/ })).toContainText(
+      'Unavailable',
+    )
     await summary.getByText('Breakdown by source history').click()
     await expect(summary.getByRole('row', { name: /New to evaluation/ })).toContainText(
       'Unavailable',
@@ -651,3 +710,41 @@ for (const mode of ['Full', 'ValidationOnly']) {
     )
   })
 }
+
+test('sealed training without observations puts the final report above compact history', async ({
+  page,
+}) => {
+  const { current, run } = await fixture(page)
+  current.availability = 'Sealed'
+  current.phase = run.status.phase = 'Succeeded'
+  current.completedEpochs = 0
+  current.epoch = 0
+  current.axes = ['elapsed']
+  await page.goto('/ui' + runs + '&view=logs')
+  const report = page.getByRole('heading', { name: 'Final evaluation' })
+  const history = page.getByText('No learning curve recorded.')
+  await expect(report).toBeVisible()
+  await expect(history).toBeVisible()
+  expect((await report.boundingBox())!.y).toBeLessThan((await history.boundingBox())!.y)
+  await expect(page.locator('.chart-panel')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^(Live|All) logs$/ })).toHaveCount(0)
+  await expect(page.getByRole('log')).toHaveCount(0)
+})
+
+test('failed training with no points preserves failure evidence and offers no live logs', async ({
+  page,
+}) => {
+  const { current, run } = await fixture(page)
+  current.availability = 'Partial'
+  current.phase = run.status.phase = 'Failed'
+  current.completedEpochs = 0
+  run.status.failure = { code: 'TrainingFailed', message: 'Training worker stopped unexpectedly.' }
+  await page.goto('/ui' + runs)
+  await expect(page.getByText(/Training worker stopped unexpectedly/).first()).toBeVisible()
+  await expect(
+    page.getByText('Training ended without recorded values for the selected curves.'),
+  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Final evaluation' })).toHaveCount(0)
+  await expect(page.locator('.chart-panel')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^(Live|All) logs$/ })).toHaveCount(0)
+})

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionNavigation from '../components/SectionNavigation.vue'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { session } from '../api'
@@ -10,26 +11,28 @@ const scope = computed(() => route.path.split('/')[2])
 
 <template>
   <div class="settings-shell">
-    <nav class="settings-scopes" aria-label="Settings scope">
-      <RouterLink
-        to="/settings/workspace/storage"
-        :aria-current="scope === 'workspace' ? 'true' : undefined"
-      >
-        <UiIcon name="cube" />
-        Workspace
-      </RouterLink>
-      <RouterLink
-        to="/settings/installation/license"
-        :aria-current="scope === 'installation' ? 'true' : undefined"
-      >
-        <UiIcon name="settings" />
-        Installation
-      </RouterLink>
-      <RouterLink to="/settings/browser" :aria-current="scope === 'browser' ? 'true' : undefined">
-        <UiIcon name="browser" />
-        Browser
-      </RouterLink>
-    </nav>
+    <SectionNavigation title="Settings">
+      <nav class="settings-scopes" aria-label="Settings scope">
+        <RouterLink
+          to="/settings/workspace/storage"
+          :aria-current="scope === 'workspace' ? 'true' : undefined"
+        >
+          <UiIcon name="cube" />
+          Workspace
+        </RouterLink>
+        <RouterLink
+          to="/settings/installation/license"
+          :aria-current="scope === 'installation' ? 'true' : undefined"
+        >
+          <UiIcon name="settings" />
+          Installation
+        </RouterLink>
+        <RouterLink to="/settings/browser" :aria-current="scope === 'browser' ? 'true' : undefined">
+          <UiIcon name="browser" />
+          Browser
+        </RouterLink>
+      </nav>
+    </SectionNavigation>
     <section v-if="scope === 'workspace' && !session.token" class="settings-page">
       <header class="settings-heading"><h1>Workspace</h1></header>
       <p class="settings-empty">

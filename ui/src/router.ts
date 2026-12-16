@@ -43,16 +43,10 @@ export function createUiRouter(history: RouterHistory) {
       { path: '/queries/new', component: () => import('./views/QueryView.vue') },
       {
         path: '/queries/:queryName',
+        alias: '/queries/:queryName/open',
+        name: 'query-workspace',
         component: () => import('./views/QueryWorkspaceView.vue'),
         children: [
-          {
-            path: '',
-            redirect: (to) => ({
-              path: `${to.path.replace(/\/$/, '')}/definition`,
-              query: to.query,
-              hash: to.hash,
-            }),
-          },
           { path: 'definition', component: () => import('./views/QueryView.vue') },
           { path: 'runs', component: train },
           { path: 'runs/:runType(run|study)/:resourceName', component: train },

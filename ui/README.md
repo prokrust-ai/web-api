@@ -159,15 +159,30 @@ RoleBinding, credential mount or ingress.
 
 ## Workspaces
 
+On phones, open **Menu** to switch workspaces, navigate the app, or sign out.
+The same menu holds data collections, query sections and settings scopes.
+On a query result, tap the query name to return to its list. **Actions** shows
+full names, status, related links and controls. Result tabs stay on the page.
+Larger screens keep the sidebar and show section links above the content.
+**Refresh history** updates all lists for the query. Individual panels have
+separate refresh controls for files, reports, performance and trial curves.
+
 - **Data:** manage installed-provider connections, Table schemas and source
   selectors, Graph relationships, and immutable Table/Graph snapshots. Table
   details organize columns, source profiling, relationships and definition
   editing. Provider capabilities determine which inspection and profiling actions
   are available; FullScan requires explicit consent.
-- **Queries:** create or edit PQL definitions, inspect their graph context, and
-  navigate associated Runs, Models and Predictions. Training separates validation
-  metrics from optimization loss and distinguishes the best checkpoint from the
-  selected point. Model reports preserve their evaluation scope.
+- **Queries** open on active training or the most recent result. Use **Definition**
+  to edit PQL or inspect graph context. **Training**, **Models** and **Predictions**
+  open the corresponding lists, including when viewing an individual result.
+  Start a **New prediction** from the Predictions list or a model page. Starting
+  from a model pins its identity. Ready batch predictions open on **Results**
+  with ten preview rows per page. **Activity** opens the inspector for
+  the current run, study or endpoint. A study compares its trials on
+  shared axes and marks the controller's selection. Open a trial for its charts or
+  a model for evaluation and a link to its source. Use **Details** to check inputs,
+  configuration and identity. Available saved training history stays accessible
+  from a retained model if its source run is gone.
 - **Activity:** filter the loaded execution queue, inspect dependency groups,
   follow reported progress and open available execution actions or live Pod logs.
   Desktop details use an adjacent inspector; narrower screens use a dialog.
@@ -178,8 +193,14 @@ RoleBinding, credential mount or ingress.
 Resource inventories search and filter loaded records, with explicit pagination.
 Definition updates preserve UID/resource-version concurrency checks. Draft guards
 and review dialogs remain active across navigation; destructive actions require
-confirmation. Failed watches retain explicit refresh. Live Pod logs are bounded
-to the most recent 200,000 characters and require the Pod to remain available.
+confirmation. Failed watches retain explicit refresh. During training, **Live logs** opens the same viewer from a run or from
+Activity. It combines available `main` containers, prefixes each line with its
+source and keeps a bounded tail of up to 200,000 characters.
+
+Use the pencil to set a [display title](../docs/namespace-setup.md#resource-titles).
+Clearing a title restores the default. A model defaults to the source run name
+or the study, candidate and seed when the trial can be identified. Use the
+Kubernetes name in resource references and deletion confirmations.
 
 Snapshot preparation shows the selected inputs, coverage and current build
 evidence before creation. Published previews retain exact strings for 64-bit IDs,

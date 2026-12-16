@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, onScopeDispose } from 'vue'
+import { computed, ref, shallowRef, onScopeDispose, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Checkbox from 'primevue/checkbox'
 import UiIcon from './UiIcon.vue'
-import { field, text } from '../resources'
+import QueryCascadeReview from './QueryCascadeReview.vue'
+import { array, field, text } from '../resources'
 import { useQueryContext } from '../query-context'
 import { forgetQuery, refreshRecentQueries } from '../recent-queries'
 import { randomId } from '../random-id'
@@ -24,10 +25,82 @@ const visible = ref(false),
   confirmation = ref(''),
   requested = ref(false),
   removeChildren = ref(false)
+watch(removeChildren, () => {
+  confirmation.value = ''
+})
 let childRequestId = ''
 const review = shallowRef<ReviewDeletionResponse>(),
   target = shallowRef<Resource>()
-const existingIntent = computed(() => field(review.value?.resource?.spec, 'control.deleteChildren'))
+const existingIntent = computed(
+  () =>
+    props.kind === 'TrainingStudy' && field(review.value?.resource?.spec, 'control.deleteChildren'),
+)
+const cascade = computed(() =>
+  props.kind === 'PredictionQuery' ? review.value?.queryCascade : undefined,
+)
+const resumingCascade = computed(
+  () =>
+    props.kind === 'PredictionQuery' &&
+    review.value?.resource?.annotations['ml.prokrust.ai/query-cascade'] !== undefined,
+)
+const hasCascade = computed(
+  () => !!cascade.value?.children.length || !!cascade.value?.blockers.length,
+)
+const retention = computed(
+  () =>
+    review.value?.retentionNotice ||
+    (hasCascade.value
+      ? 'Deletion removes run workflows. Shared snapshots, source data and stored artifacts are kept.'
+      : ''),
+)
+const cascadeAllowed = computed(
+  () =>
+    cascade.value?.allowed &&
+    cascade.value.permissionsKnown &&
+    !!cascade.value.children.length &&
+    !cascade.value.blockers.length &&
+    !review.value?.managed,
+)
+const allowed = computed(() => {
+  if (hasCascade.value || resumingCascade.value) return removeChildren.value && cascadeAllowed.value
+  return review.value?.allowed && (!removeChildren.value || review.value.studyChildren?.allowed)
+})
+const confirmLabel = computed(() => {
+  if (!cascade.value?.children.length) return 'Confirm deletion'
+  const count = cascade.value.children.length
+  return `Delete query and ${count} ${count === 1 ? 'dependent' : 'dependents'}`
+})
+
+// Only resume a persisted request when the server returned its exact targets.
+// A changed inventory must never inherit the previous confirmation.
+function resumeRequestId(result: ReviewDeletionResponse) {
+  const value = result.resource?.annotations['ml.prokrust.ai/query-cascade']
+  if (props.kind !== 'PredictionQuery' || value === undefined || !result.queryCascade) return
+  const intent: unknown = JSON.parse(value)
+  const requestId = field(intent, 'requestId')
+  const expected = array(field(intent, 'children'))
+  const reviewed = result.queryCascade.children
+  if (
+    typeof requestId !== 'string' ||
+    !requestId ||
+    field(intent, 'queryUid') !== result.resource?.uid ||
+    !reviewed.length ||
+    reviewed.length !== expected.length ||
+    !reviewed.every(({ kind, name, uid }, index) => {
+      const entry = expected[index]
+      return (
+        field(entry, 'uid') === uid &&
+        field(entry, 'name') === name &&
+        field(entry, 'kind') === kind
+      )
+    })
+  )
+    throw new Error(
+      'The saved deletion request differs from this review. Refresh the query before retrying.',
+    )
+  return requestId
+}
+
 let controller = new AbortController()
 const setupRemovers = {
   ArtifactStore: catalog.deleteArtifactStore,
@@ -66,8 +139,12 @@ async function inspect() {
       throw new Error(
         'Resource identity changed. Close this review and select its current identity.',
       )
+    const resume = resumeRequestId(result)
     review.value = result
-    if (existingIntent.value) {
+    if (resume) {
+      removeChildren.value = true
+      childRequestId = resume
+    } else if (existingIntent.value) {
       removeChildren.value = true
       childRequestId = text(field(existingIntent.value, 'requestId'))
     }
@@ -80,14 +157,7 @@ async function inspect() {
 async function remove() {
   const frozen = review.value?.resource,
     method = remover.value
-  if (
-    !frozen ||
-    !method ||
-    !review.value?.allowed ||
-    (removeChildren.value && !review.value.studyChildren?.allowed) ||
-    confirmation.value !== frozen.name ||
-    busy.value
-  )
+  if (!frozen || !method || !allowed.value || confirmation.value !== frozen.name || busy.value)
     return
   busy.value = true
   error.value = ''
@@ -98,14 +168,16 @@ async function remove() {
         name: frozen.name,
         uid: frozen.uid,
         resourceVersion: frozen.resourceVersion,
-        ...(removeChildren.value
-          ? {
-              studyChildren: {
-                requestId: childRequestId,
-                children: review.value!.studyChildren!.children,
-              },
-            }
-          : {}),
+        ...(removeChildren.value && cascade.value
+          ? { queryCascade: { requestId: childRequestId, children: cascade.value.children } }
+          : removeChildren.value && review.value?.studyChildren
+            ? {
+                studyChildren: {
+                  requestId: childRequestId,
+                  children: review.value.studyChildren.children,
+                },
+              }
+            : {}),
       },
       options(controller.signal),
     )
@@ -134,7 +206,13 @@ onScopeDispose(() => controller.abort())
 <template>
   <Button
     v-if="remover"
-    :label="requested || resource.deletionTimestamp ? 'Deletion pending' : 'Delete…'"
+    :label="
+      requested || resource.deletionTimestamp
+        ? 'Deletion pending'
+        : kind === 'PredictionQuery' && resource.annotations['ml.prokrust.ai/query-cascade']
+          ? 'Resume deletion…'
+          : 'Delete…'
+    "
     severity="danger"
     text
     :disabled="disabled || requested || !!resource.deletionTimestamp"
@@ -161,15 +239,15 @@ onScopeDispose(() => controller.abort())
         Checking authorization, references and retention…
       </p>
       <template v-if="review">
-        <Message v-if="!review.allowed" severity="warn">
+        <Message v-if="!review.allowed && !hasCascade" severity="warn">
           {{ review.reason || 'Deletion is unavailable for this resource.' }}
         </Message>
         <section
-          v-if="review.retentionNotice || review.managed || review.finalizers.length"
+          v-if="retention || review.managed || review.finalizers.length"
           class="deletion-section"
         >
           <h3>Retention and cleanup</h3>
-          <p v-if="review.retentionNotice">{{ review.retentionNotice }}</p>
+          <p v-if="retention">{{ retention }}</p>
           <p v-if="review.managed">Managed by Helm or GitOps. Change its owning configuration.</p>
           <p v-if="review.finalizers.length">
             Deletion may remain pending while controllers complete cleanup. Finalizers:
@@ -214,7 +292,14 @@ onScopeDispose(() => controller.abort())
             </li>
           </ul>
         </section>
-        <section v-if="review.dependants.length" class="deletion-section">
+        <QueryCascadeReview
+          v-if="cascade && hasCascade"
+          v-model="removeChildren"
+          :cascade="cascade"
+          :resuming="resumingCascade"
+          :disabled="busy || !cascadeAllowed"
+        />
+        <section v-else-if="review.dependants.length" class="deletion-section">
           <h3>Known dependant resources</h3>
           <ul>
             <li v-for="entry in review.dependants" :key="entry.uid">
@@ -222,7 +307,7 @@ onScopeDispose(() => controller.abort())
             </li>
           </ul>
         </section>
-        <div v-if="review.allowed" class="field deletion-confirmation">
+        <div v-if="allowed" class="field deletion-confirmation">
           <label for="delete-confirmation"
             >Type {{ review.resource?.name }} to confirm resource deletion</label
           >
@@ -246,14 +331,9 @@ onScopeDispose(() => controller.abort())
       <Button v-if="error && !review" label="Review again" :disabled="busy" @click="inspect" />
       <Button
         v-else
-        label="Confirm deletion"
+        :label="confirmLabel"
         severity="danger"
-        :disabled="
-          busy ||
-          !review?.allowed ||
-          (removeChildren && !review.studyChildren?.allowed) ||
-          confirmation !== review.resource?.name
-        "
+        :disabled="busy || !allowed || confirmation !== review?.resource?.name"
         :loading="busy && !!review"
         @click="remove"
       />
@@ -316,6 +396,12 @@ onScopeDispose(() => controller.abort())
 @media (max-width: 600px) {
   :global(.review-workspace.deletion-review.p-dialog) {
     border-radius: 8px;
+  }
+  :global(.deletion-review .p-dialog-footer) {
+    flex-wrap: wrap;
+  }
+  :global(.deletion-review .p-dialog-footer .p-button-label) {
+    white-space: normal;
   }
 }
 </style>

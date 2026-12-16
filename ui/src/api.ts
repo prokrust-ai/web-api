@@ -54,7 +54,7 @@ export const session = reactive({
   cookieSession: false,
   epoch: 0,
   query: '',
-  recentQueries: [] as { name: string; uid: string }[],
+  recentQueries: [] as { name: string; uid: string; title: string }[],
   snapshot: '',
   model: '',
 })

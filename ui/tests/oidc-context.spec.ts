@@ -59,6 +59,8 @@ function accessFixture() {
   return { state, routes }
 }
 const chooser = (page: Page) => page.getByRole('combobox', { name: 'Namespace / ServiceAccount' })
+const menuButton = (page: Page) => page.getByRole('button', { name: 'Menu', exact: true })
+const workspaceMenu = (page: Page) => page.getByRole('dialog', { name: 'Workspace menu' })
 
 const contextLabel = (entry: typeof reader & { display_name?: string }) =>
   `${entry.namespace} / ${entry.service_account}${entry.display_name ? ` · ${entry.display_name}` : ''}`
@@ -74,6 +76,37 @@ async function expectSelected(page: Page, entry: typeof reader & { display_name?
 async function choose(page: Page, entry: typeof reader) {
   await chooser(page).click()
   await page.getByRole('option', { name: contextLabel(entry), exact: true }).click()
+}
+
+for (const width of [320, 1440]) {
+  test(`signed-in users can open a workspace directly at ${width}px`, async ({ page }) => {
+    const { state, routes } = accessFixture()
+    state.authenticated = true
+    state.contexts = [
+      { ...reader, workspace_title: 'Revenue' },
+      { ...editor, workspace_title: 'Revenue' },
+      { ...other, workspace_title: 'Revenue', display_name: 'a'.repeat(90) },
+    ]
+    await page.setViewportSize({ width, height: 800 })
+    await routes(page)
+    await page.goto('/ui/queries')
+    const main = page.getByRole('main')
+    const team = main.getByRole('region', { name: 'Revenue (team-a)' })
+    await expect(team.getByRole('button')).toHaveCount(2)
+    await expect(
+      main.getByRole('region', { name: 'Revenue (team-b)' }).getByRole('button'),
+    ).toBeVisible()
+    await expect(main.getByRole('button', { name: 'Refresh access' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await team.getByRole('button', { name: /Research editor/ }).press('Enter')
+    await expect(page.getByRole('button', { name: 'New query', exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/\/ui\/queries$/)
+    expect(await page.evaluate(() => sessionStorage.getItem('prokrust.accessContext.v1'))).toBe(
+      editor.id,
+    )
+  })
 }
 
 test('provider login keeps identity, tab-specific selection and unsaved edits across context choices', async ({
@@ -94,7 +127,7 @@ test('provider login keeps identity, tab-specific selection and unsaved edits ac
   )
   await page.getByRole('button', { name: 'Sign in with SSO' }).press('Enter')
   await loginRequest
-  await expect(page.getByRole('heading', { name: 'Choose a workspace context' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible()
   await chooser(page).focus()
   await page.keyboard.press('ArrowDown')
   await expect(page.getByRole('listbox')).toBeVisible()
@@ -183,7 +216,7 @@ test('same-namespace switches reject delayed reads and revoked context requires 
     }
   })
   await page.goto('/ui/')
-  await expect(page.getByRole('heading', { name: 'Choose a workspace context' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible()
   await page.getByText('Email unavailable', { exact: true }).click()
   await expect(page.getByText('No groups supplied by the sign-in provider.')).toBeVisible()
   await page.getByText('Email unavailable', { exact: true }).click()
@@ -203,11 +236,11 @@ test('same-namespace switches reject delayed reads and revoked context requires 
   await expect(
     page.getByRole('status').filter({ hasText: 'Workspace access changed' }),
   ).toBeVisible()
-  await expect(chooser(page)).toHaveText('Choose workspace context')
+  await expect(chooser(page)).toHaveText('Select…')
   await chooser(page).click()
   await expect(page.getByRole('option', { name: 'team-a / reader' })).toBeVisible()
   await page.reload()
-  await expect(chooser(page)).toHaveText('Choose workspace context')
+  await expect(chooser(page)).toHaveText('Select…')
   await expect(page.getByText(/previous workspace access is no longer available/)).toBeVisible()
 })
 
@@ -226,7 +259,8 @@ test('sidebar workspace picker fits the viewport and accepts a keyboard selectio
   const brand = page.getByRole('link', { name: 'Prokrust home' })
   await expect(brand.locator('img')).toBeVisible()
   await expect(brand).toHaveText('')
-  await expect(page.locator('aside').getByRole('combobox')).toBeVisible()
+  await menuButton(page).click()
+  await expect(workspaceMenu(page).getByRole('combobox')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Documentation' })).toHaveAttribute(
     'href',
     'https://docs.prokrust.ai',
@@ -240,6 +274,13 @@ test('sidebar workspace picker fits the viewport and accepts a keyboard selectio
     expect(bounds.x).toBeGreaterThanOrEqual(0)
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1)
     await page.keyboard.press('Escape')
+    await expect(page.getByRole('listbox')).toBeHidden()
+    if (width === 320) {
+      await expect(workspaceMenu(page)).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(workspaceMenu(page)).toBeHidden()
+      await expect(menuButton(page)).toBeFocused()
+    }
   }
   await chooser(page).press('ArrowDown')
   await page.keyboard.press('Home')
@@ -269,11 +310,116 @@ test('closed mobile picker identifies both the role and workspace', async ({ pag
   await routes(page)
   await page.setViewportSize({ width: 320, height: 700 })
   await page.goto('/ui/')
+  await menuButton(page).click()
   for (const entry of state.contexts) {
     await choose(page, entry)
+    await expect(workspaceMenu(page)).toBeHidden()
+    await menuButton(page).click()
     await expectSelected(page, entry)
     expect(await chooser(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   }
+})
+
+test('mobile menu returns focus and closes only after successful navigation or a workspace change', async ({
+  page,
+}) => {
+  const { state, routes } = accessFixture()
+  state.authenticated = true
+  await routes(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/ui/')
+  const trigger = menuButton(page)
+  const menu = workspaceMenu(page)
+  const navigation = page.getByRole('navigation', { name: 'Workspace navigation' })
+  const logout = page.getByRole('button', { name: 'Sign out', exact: true })
+  await trigger.click()
+  await choose(page, reader)
+  await expect(menu).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Tables', exact: true, level: 1 })).toBeVisible()
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(trigger).toBeInViewport()
+    await expect(navigation).toBeHidden()
+    await expect(chooser(page)).toBeHidden()
+    await expect(logout).toBeHidden()
+    const banner = page.getByRole('banner')
+    await expect(banner).toContainText(reader.namespace)
+    expect((await banner.boundingBox())!.height).toBeLessThanOrEqual(60)
+    const home = (await banner.getByRole('link', { name: 'Prokrust home' }).boundingBox())!
+    const button = (await trigger.boundingBox())!
+    expect(button.y).toBeLessThan(home.y + home.height)
+    expect(home.y).toBeLessThan(button.y + button.height)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await trigger.press('Enter')
+    await expect(menu.getByText('test@example.test', { exact: true })).toBeVisible()
+    await expect(menu.getByRole('link', { name: 'Documentation' })).toBeVisible()
+    await expect(logout).toBeVisible()
+    await expectSelected(page, reader)
+    await expect(navigation).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+    await expect(trigger).toBeFocused()
+  }
+
+  await trigger.click()
+  await navigation.getByRole('link', { name: 'Queries', exact: true }).click()
+  await expect(menu).toBeHidden()
+  await page.getByRole('button', { name: 'New query', exact: true }).click()
+  const draft = page.getByRole('textbox', { name: 'Prediction Query Language' })
+  await draft.fill('PREDICT unsaved')
+  await trigger.click()
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await choose(page, editor)
+  await expect(menu).toBeVisible()
+  await expectSelected(page, reader)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(draft).toHaveValue('PREDICT unsaved')
+  await trigger.click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await choose(page, editor)
+  await expect(menu).toBeHidden()
+  await expect(page).toHaveURL(/\/ui\/queries$/)
+
+  await trigger.click()
+  await expectSelected(page, editor)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(menu).toBeHidden()
+  await expect(trigger).toBeHidden()
+  await expect(navigation).toHaveCount(1)
+  await expect(logout).toHaveCount(1)
+  await expectSelected(page, editor)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(trigger).toBeVisible()
+  await expect(menu).toBeHidden()
+  await trigger.click()
+  await expect(navigation).toHaveCount(1)
+  await expect(logout).toHaveCount(1)
+  await expectSelected(page, editor)
+})
+
+test('mobile menu keeps a failed sign-out visible and allows retry', async ({ page }) => {
+  const { state, routes } = accessFixture()
+  state.authenticated = true
+  await routes(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/ui/')
+  const menu = workspaceMenu(page)
+  await menuButton(page).click()
+  await page.route(
+    '**/auth/session',
+    (route) =>
+      route.request().method() === 'DELETE' ? route.fulfill({ status: 503 }) : route.fallback(),
+    { times: 1 },
+  )
+  const logout = menu.getByRole('button', { name: 'Sign out' })
+  await logout.click()
+  await expect(menu.getByRole('alert')).toContainText('Server logout failed')
+  await logout.click()
+  await expect(menu).toBeHidden()
+  await expect(menuButton(page)).toBeHidden()
+  expect(state.authenticated).toBe(false)
 })
 
 test('signed-out SSO users can open the token form, retry invalid credentials and connect for this tab only', async ({

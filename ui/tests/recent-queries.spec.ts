@@ -44,7 +44,14 @@ test('recent queries show the first five API results before any visits and keep 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(toggle).toBeHidden()
   await expect(recent).toBeHidden()
-  await expect(sidebar.getByRole('link', { name: 'Queries', exact: true })).toBeVisible()
+  await expect(sidebar).toBeHidden()
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
+  await expect(recent).toBeVisible()
+  await sidebar.getByRole('link', { name: 'Queries', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Workspace menu' })).toBeHidden()
+  await expect(page).toHaveURL(/\/ui\/queries$/)
 })
 
 test('replaced links are dropped and each login gets the current workspace list', async ({
@@ -57,7 +64,7 @@ test('replaced links are dropped and each login gets the current workspace list'
   await navigate(page, '/queries/existing-query/runs')
   await expect(recent.getByRole('link')).toHaveAttribute(
     'href',
-    /definition\?queryUid=existing-query-uid$/,
+    /existing-query\?queryUid=existing-query-uid$/,
   )
   await navigate(page, '/queries')
   mock.records.PredictionQuery![0]!.uid = 'replacement'
@@ -67,7 +74,7 @@ test('replaced links are dropped and each login gets the current workspace list'
   await navigate(page, '/queries')
   await expect(recent.getByRole('link')).toHaveAttribute(
     'href',
-    /definition\?queryUid=replacement$/,
+    /existing-query\?queryUid=replacement$/,
   )
   await page.getByRole('button', { name: 'Disconnect' }).click()
   mock.records.PredictionQuery = [resource('another-query')]

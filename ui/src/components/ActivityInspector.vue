@@ -4,6 +4,8 @@ import { computed, nextTick, onScopeDispose, ref, shallowRef, useId, watch } fro
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import StatusGlyph from './StatusGlyph.vue'
+import TrainingRunLogs from './TrainingRunLogs.vue'
+import { isActiveTraining } from '../training-logs'
 import ResourceDetail from './ResourceDetail.vue'
 import UiIcon from './UiIcon.vue'
 import { catalog, errorText, options, resourceApi, type Kind } from '../api'
@@ -38,6 +40,13 @@ media.addEventListener('change', resize)
 const detail = shallowRef<Resource>()
 const resourceDetail = ref<InstanceType<typeof ResourceDetail>>()
 const resourceDetailsOpen = ref(false)
+const showRunLogs = ref(false)
+const liveTraining = computed(
+  () => props.reference.kind === 'TrainingRun' && detail.value && isActiveTraining(detail.value),
+)
+watch(liveTraining, (live) => {
+  if (!live) showRunLogs.value = false
+})
 const execution = shallowRef<GetActivityExecutionResponse>()
 const executionBusy = ref(false)
 const executionError = ref('')
@@ -153,6 +162,7 @@ async function load() {
     if (compact.value) void loadExecution(props.reference, signal)
   } catch (cause) {
     if (signal.aborted) return
+    showRunLogs.value = false
     detail.value = undefined
     execution.value = undefined
     executionError.value = ''
@@ -175,6 +185,7 @@ watch(
     controller.abort()
     clearTimeout(timer)
     controller = new AbortController()
+    showRunLogs.value = false
     detail.value = undefined
     execution.value = undefined
     executionBusy.value = false
@@ -366,7 +377,21 @@ function keyboard(event: KeyboardEvent) {
             :to="queryResourceLocation('TrainingRun', detail, queryContext)"
             ><UiIcon name="arrow" :size="15" /> Open diagnostics</RouterLink
           >
-          <Button label="View run logs" severity="secondary" outlined @click="openLogs" />
+          <Button
+            v-if="liveTraining"
+            :label="showRunLogs ? 'Close run logs' : 'View run logs'"
+            :aria-expanded="showRunLogs"
+            severity="secondary"
+            outlined
+            @click="showRunLogs = !showRunLogs"
+          />
+          <Button
+            v-else-if="reference.kind !== 'TrainingRun'"
+            label="View run logs"
+            severity="secondary"
+            outlined
+            @click="openLogs"
+          />
           <a
             v-if="execution?.uiUrl"
             :href="execution.uiUrl"
@@ -375,6 +400,7 @@ function keyboard(event: KeyboardEvent) {
             ><UiIcon name="arrow" :size="15" /> Open in Argo</a
           >
         </div>
+        <TrainingRunLogs v-if="liveTraining && showRunLogs" :resource="detail" />
         <details
           class="inspector-resource-details"
           :open="resourceDetailsOpen"

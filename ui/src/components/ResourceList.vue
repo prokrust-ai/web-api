@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { linkedModel } from '../query-history'
+import { resourceTitle } from '../resource-title'
+import ResourceTitleEdit from './ResourceTitleEdit.vue'
+import { queryKinds, useQueryContext } from '../query-context'
+
 import Button from 'primevue/button'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
@@ -10,8 +15,9 @@ import UiIcon from './UiIcon.vue'
 import { catalog, options, session, type Kind } from '../api'
 import SnapshotHistory from './SnapshotHistory.vue'
 import DeleteResource from './DeleteResource.vue'
-import { useList, phase, ready, licenseAdmission } from '../resources'
+import { useList, phase, ready, licenseAdmission, field } from '../resources'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
+const context = useQueryContext()
 const props = defineProps<{ kind: Kind; title: string; revision?: number; disabled?: boolean }>()
 const emit = defineEmits<{ select: [resource: Resource, kind?: Kind] }>()
 const { rows, loading, error, next, load } = useList(() => props.kind)
@@ -26,11 +32,40 @@ const statuses = computed(() => [
   { label: 'All statuses', value: '' },
   ...[...new Set(rows.value.map(phase))].sort().map((value) => ({ label: value, value })),
 ])
+function display(resource: Resource) {
+  return resourceTitle(props.kind, resource, context?.rows.value)
+}
+const selectedModels = computed(
+  () =>
+    new Set(
+      (context?.rows.value.TrainingStudy || []).map((study) =>
+        field(study.status, 'winner.modelRef.uid'),
+      ),
+    ),
+)
+const modelTitles = computed(() => {
+  const titles = new Map<string, string>()
+  if (!context || !['PredictionRun', 'InferenceEndpoint'].includes(props.kind)) return titles
+  for (const resource of rows.value) {
+    const model = linkedModel(resource, context.rows.value)
+    if (model) titles.set(resource.uid, resourceTitle('Model', model, context.rows.value))
+  }
+  return titles
+})
+function updated(resource: Resource) {
+  if (context && queryKinds.includes(props.kind))
+    return context.updateResource(props.kind, resource)
+  const index = rows.value.findIndex((row) => row.uid === resource.uid)
+  if (index >= 0) rows.value[index] = resource
+}
 const visibleRows = computed(() => {
   const needle = search.value.trim().toLocaleLowerCase()
   return rows.value.filter(
     (resource) =>
-      (!needle || resource.name.toLocaleLowerCase().includes(needle)) &&
+      (!needle ||
+        resource.name.toLocaleLowerCase().includes(needle) ||
+        display(resource).toLocaleLowerCase().includes(needle) ||
+        modelTitles.value.get(resource.uid)?.toLocaleLowerCase().includes(needle)) &&
       (!status.value || phase(resource) === status.value),
   )
 })
@@ -108,6 +143,7 @@ watch(
         <span class="list-count" :aria-label="`${rows.length} loaded`">{{ rows.length }}</span>
       </div>
       <Button
+        v-if="!context || !queryKinds.includes(kind)"
         class="list-refresh"
         aria-label="Refresh"
         :title="`Refresh ${title.toLowerCase()}`"
@@ -140,7 +176,7 @@ watch(
         <InputText
           v-model="search"
           :aria-label="`Search ${title.toLowerCase()}`"
-          placeholder="Search by name…"
+          placeholder="Search by title or name…"
         />
       </label>
       <Select
@@ -163,9 +199,17 @@ watch(
       ><Column v-if="snapshotKind" expander style="width: 3rem" /><Column field="name" header="Name"
         ><template #body="{ data }"
           ><button class="resource-name" :disabled="disabled" @click="emit('select', data)">
-            {{ data.name }}
-          </button></template
-        ></Column
+            {{ display(data) }}</button
+          ><small v-if="kind === 'Model' && selectedModels.has(data.uid)" class="selected-model"
+            >Selected</small
+          >
+          <small v-if="display(data) !== data.name" class="technical-name muted">{{
+            data.name
+          }}</small>
+          <small v-if="modelTitles.has(data.uid)" class="technical-name muted"
+            >Model · {{ modelTitles.get(data.uid) }}</small
+          >
+        </template></Column
       ><Column header="Status"
         ><template #body="{ data }"
           ><StatusGlyph
@@ -197,7 +241,11 @@ watch(
         ></Column
       ><Column header="Actions"
         ><template #body="{ data }"
-          ><DeleteResource
+          ><ResourceTitleEdit
+            :kind="kind"
+            :resource="data"
+            :disabled="disabled"
+            @updated="updated" /><DeleteResource
             :kind="kind"
             :resource="data"
             :disabled="disabled"
@@ -239,6 +287,11 @@ watch(
   </section>
 </template>
 <style scoped>
+.selected-model {
+  margin-left: 0.5rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
 .resource-list {
   padding: 0;
   overflow: hidden;
@@ -296,6 +349,11 @@ watch(
 }
 .resource-list :deep(.p-datatable-tbody > tr > td) {
   padding-block: 0.9rem;
+}
+.technical-name {
+  display: block;
+  overflow-wrap: anywhere;
+  max-width: 24rem;
 }
 .resource-name {
   overflow-wrap: anywhere;

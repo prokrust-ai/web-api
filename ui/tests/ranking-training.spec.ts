@@ -102,3 +102,51 @@ for (const study of [false, true]) {
     }
   })
 }
+
+test('study objectives and constraints are independent of the expert checkpoint', async ({
+  page,
+}, info) => {
+  const mock = await mockApi(page)
+  const query = mock.records.PredictionQuery![0]!
+  query.status.task = 'TemporalLinkPrediction'
+  query.status.mode = 'Temporal'
+  await signIn(page)
+  await navigate(page, '/train?create=1')
+  await page.getByLabel('Study name', { exact: true }).fill('constrained-study')
+  await choose(page, 'Query', 'existing-query')
+  await choose(page, 'Training graph input resource', 'commerce-snapshot')
+  await page.getByLabel('Anchor start (UTC)', { exact: true }).fill('2025-01-01T00:00')
+  await page.getByLabel('Anchor end (UTC)', { exact: true }).fill('2026-01-01T00:00')
+  const add = page.getByRole('button', { name: 'Add constraint' })
+  await expect(add).toHaveCount(0)
+  await page.getByLabel('Fit independent temporal experts (CPU)').check()
+  await page.getByRole('combobox', { name: 'Selection objective' }).click()
+  await page.getByRole('option', { name: 'Discovery recall@K', exact: true }).click()
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await add.click()
+  await page.getByRole('combobox', { name: 'Constraint 1 comparison' }).click()
+  await page.getByRole('option', { name: 'Personal frequency ratio' }).click()
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await page.getByLabel('Minimum ratio').fill('0.95')
+  await add.click()
+  await page.getByRole('combobox', { name: 'Constraint 2 metric' }).click()
+  await page.getByRole('option', { name: 'Repeat share@K', exact: true }).click()
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await page.getByLabel('Minimum', { exact: true }).fill('0.3')
+  await page.getByLabel('Maximum', { exact: true }).fill('0.7')
+  await page
+    .getByRole('region', { name: 'Study constraints' })
+    .screenshot({ path: info.outputPath('constraints.png'), animations: 'disabled' })
+  await page.getByRole('button', { name: 'Review training' }).click()
+  await page.getByRole('button', { name: 'Create TrainingStudy', exact: true }).click()
+  const submitted = () => mock.calls.find((c) => c.method === 'CreateTrainingStudy')?.body.spec
+  await expect.poll(submitted).toBeTruthy()
+  expect(submitted()).toMatchObject({
+    objective: 'ValidationDiscoveryRecallAtK',
+    template: { model: { validationMetric: 'NdcgAtK' } },
+    constraints: [
+      { metric: 'ValidationNdcgAtK', baseline: 'PersonalFrequency', minRatio: 0.95 },
+      { metric: 'ValidationRepeatShareAtK', min: 0.3, max: 0.7 },
+    ],
+  })
+})

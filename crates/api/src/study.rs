@@ -140,7 +140,7 @@ impl TrainingStudyGrid {
     validation = "(has(self.anchors) && self.split.type == 'TemporalRatio') || (!has(self.anchors) && self.split.type == 'HashRatio')"
 )]
 #[x_kube(
-    validation = "!has(self.model.family) || self.model.family != 'IndependentTemporalV1' || (!('nvidia.com/gpu' in self.resources.requests) && (!has(self.resources.limits) || !('nvidia.com/gpu' in self.resources.limits)))"
+    validation = "!has(self.model.family) || self.model.family != 'IndependentTemporalV1' || (!('nvidia.com/gpu' in self.resources.requests) && (!has(self.resources.limits) || !('nvidia.com/gpu' in self.resources.limits))) || ('nvidia.com/gpu' in self.resources.requests && has(self.resources.limits) && 'nvidia.com/gpu' in self.resources.limits && self.resources.requests['nvidia.com/gpu'] == '1' && self.resources.limits['nvidia.com/gpu'] == '1' && (!has(self.cpuWorkers) || self.cpuWorkers == 1) && has(self.model.linkTraining) && has(self.model.linkTraining.experts) && (!has(self.model.linkTraining.experts.discovery) || self.model.linkTraining.experts.discovery > 0.0))"
 )]
 pub struct TrainingStudyTemplate {
     /// Selects an approved trainer template for the TrainingRuns created by this study. Set
@@ -187,6 +187,95 @@ pub enum StudyObjective {
     ValidationAccuracy,
     ValidationNdcgAtK,
     ValidationRecallAtK,
+    ValidationRepeatRecallAtK,
+    ValidationDiscoveryRecallAtK,
+    ValidationRepeatPrecisionAtK,
+    ValidationDiscoveryPrecisionAtK,
+    ValidationRepeatShareAtK,
+    ValidationDiscoveryShareAtK,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub enum StudyConstraintMetric {
+    ValidationNdcgAtK,
+    ValidationRepeatRecallAtK,
+    ValidationDiscoveryRecallAtK,
+    ValidationRepeatPrecisionAtK,
+    ValidationDiscoveryPrecisionAtK,
+    ValidationRepeatShareAtK,
+    ValidationDiscoveryShareAtK,
+}
+
+impl StudyObjective {
+    /// Return the history-dependent ranking metric for a temporal link objective.
+    pub fn temporal_metric(&self) -> Option<StudyConstraintMetric> {
+        use StudyConstraintMetric as Metric;
+        match self {
+            Self::ValidationRepeatRecallAtK => Some(Metric::ValidationRepeatRecallAtK),
+            Self::ValidationDiscoveryRecallAtK => Some(Metric::ValidationDiscoveryRecallAtK),
+            Self::ValidationRepeatPrecisionAtK => Some(Metric::ValidationRepeatPrecisionAtK),
+            Self::ValidationDiscoveryPrecisionAtK => Some(Metric::ValidationDiscoveryPrecisionAtK),
+            Self::ValidationRepeatShareAtK => Some(Metric::ValidationRepeatShareAtK),
+            Self::ValidationDiscoveryShareAtK => Some(Metric::ValidationDiscoveryShareAtK),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub enum StudyBaseline {
+    PersonalFrequency,
+}
+
+#[derive(Clone, Debug, Deserialize, KubeSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[x_kube(
+    validation = "has(self.baseline) == has(self.minRatio) && (has(self.baseline) != (has(self.min) || has(self.max)))"
+)]
+#[x_kube(validation = "!has(self.min) || !has(self.max) || self.min <= self.max")]
+pub struct StudyConstraint {
+    /// Choose a final validation score at the query's TOP K. Repeat links have visible
+    /// history at the anchor and discovery links do not. Share measures the fraction of
+    /// recommendations in that group.
+    pub metric: StudyConstraintMetric,
+    /// Set an inclusive lower bound on the mean score across seeds, from zero to one.
+    /// Omit both absolute bounds when comparing against a baseline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0, max = 1))]
+    pub min: Option<f64>,
+    /// Set an inclusive upper bound on the mean score across seeds, from zero to one.
+    /// Set it at or above min when using both bounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0, max = 1))]
+    pub max: Option<f64>,
+    /// Choose PersonalFrequency to compare against the same metric for a ranking based on
+    /// visible event counts. Supply minRatio with this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<StudyBaseline>,
+    /// Require the mean score to reach this nonnegative multiple of the mean baseline.
+    /// For example, use 1.05 to require at least five percent improvement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0))]
+    pub min_ratio: Option<f64>,
+}
+
+impl StudyConstraint {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match (self.baseline, self.min_ratio, self.min, self.max) {
+            (Some(_), Some(ratio), None, None) if ratio.is_finite() && ratio >= 0.0 => Ok(()),
+            (None, None, min, max)
+                if (min.is_some() || max.is_some())
+                    && min.is_none_or(|bound| (0.0..=1.0).contains(&bound))
+                    && max.is_none_or(|bound| (0.0..=1.0).contains(&bound))
+                    && min.zip(max).is_none_or(|(low, high)| low <= high) =>
+            {
+                Ok(())
+            }
+            _ => Err(
+                "use min and/or max in [0,1] with min <= max, or baseline and a finite nonnegative minRatio",
+            ),
+        }
+    }
 }
 
 /// Define the training template, candidate parameters, objective, and trial budget to compare
@@ -201,7 +290,7 @@ pub enum StudyObjective {
     namespaced,
     status = "TrainingStudyStatus",
     validation = "!has(oldSelf.status) || !has(oldSelf.status.outputs) || !has(oldSelf.status.outputs.model) || (has(self.status) && has(self.status.outputs) && has(self.status.outputs.model) && self.status.outputs.model == oldSelf.status.outputs.model)",
-    validation = "self.spec.template == oldSelf.spec.template && self.spec.objective == oldSelf.spec.objective && self.spec.seeds == oldSelf.spec.seeds && self.spec.grid == oldSelf.spec.grid && self.spec.maxTrials == oldSelf.spec.maxTrials && self.spec.maxConcurrentTrials == oldSelf.spec.maxConcurrentTrials",
+    validation = "self.spec.template == oldSelf.spec.template && self.spec.objective == oldSelf.spec.objective && self.spec.seeds == oldSelf.spec.seeds && self.spec.grid == oldSelf.spec.grid && self.spec.maxTrials == oldSelf.spec.maxTrials && self.spec.maxConcurrentTrials == oldSelf.spec.maxConcurrentTrials && has(self.spec.constraints) == has(oldSelf.spec.constraints) && (!has(self.spec.constraints) || self.spec.constraints == oldSelf.spec.constraints)",
     validation = "!has(oldSelf.spec.control) || (has(self.spec.control) && self.spec.control == oldSelf.spec.control)",
     printcolumn(name = "Phase", type_ = "string", json_path = ".status.phase"),
     printcolumn(
@@ -230,6 +319,12 @@ pub enum StudyObjective {
 #[x_kube(
     validation = "!has(self.template.model.family) || self.template.model.family != 'IndependentTemporalV1' || ((!has(self.grid.validationMetrics) || self.grid.validationMetrics.all(m, m == 'NdcgAtK')) && (!has(self.grid.expertPlans) || self.grid.expertPlans.all(p, has(p.repeat) || has(p.discovery) || has(p.seasonality))))"
 )]
+#[x_kube(
+    validation = "!has(self.template.model.family) || self.template.model.family != 'IndependentTemporalV1' || !('nvidia.com/gpu' in self.template.resources.requests) || !has(self.grid.expertPlans) || self.grid.expertPlans.all(profile, !has(profile.discovery) || profile.discovery > 0.0)"
+)]
+#[x_kube(
+    validation = "((!has(self.constraints) || self.constraints.size() == 0) && self.objective in ['ValidationMae', 'ValidationMse', 'ValidationLoss', 'ValidationAccuracy', 'ValidationNdcgAtK', 'ValidationRecallAtK']) || (has(self.template.anchors) && has(self.template.model.relationVisibility) && self.template.model.relationVisibility.targetRelation == 'HistoricalOnly')"
+)]
 pub struct TrainingStudySpec {
     /// Set the baseline configuration inherited by the trial runs. Use the grid to vary
     /// selected settings.
@@ -238,7 +333,15 @@ pub struct TrainingStudySpec {
     /// metric used to select each checkpoint. Minimize loss and error scores or maximize
     /// accuracy. For category ranking and link prediction, ValidationNdcgAtK and
     /// ValidationRecallAtK maximize the final validation ranking score at the query's TOP K.
+    /// For temporal links with HistoricalOnly visibility, maximize repeat or discovery
+    /// precision, recall or recommendation share. Undefined scores exclude a candidate.
     pub objective: StudyObjective,
+    /// Require every bound to hold before comparing candidates by objective. Use only for
+    /// temporal link prediction with HistoricalOnly visibility. Trials still run for all
+    /// seeds. Missing scores or an undefined baseline ratio exclude the candidate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 8))]
+    pub constraints: Vec<StudyConstraint>,
     /// Run each candidate with these seeds. Use several seeds to measure how results vary
     /// between runs.
     #[schemars(length(max = 16))]
@@ -258,6 +361,33 @@ pub struct TrainingStudySpec {
     /// reservation is outstanding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<TrainingStudyControl>,
+}
+
+impl TrainingStudySpec {
+    /// Validate the final candidate selection rules without changing checkpoint selection.
+    pub fn validate_selection(&self) -> Result<(), &'static str> {
+        if self.constraints.len() > 8 {
+            return Err("a study supports at most 8 constraints");
+        }
+        if (!self.constraints.is_empty() || self.objective.temporal_metric().is_some())
+            && (self.template.anchors.is_none()
+                || !self
+                    .template
+                    .model
+                    .relation_visibility
+                    .as_ref()
+                    .is_some_and(|v| {
+                        v.target_relation == crate::TargetRelationVisibility::HistoricalOnly
+                    }))
+        {
+            return Err(
+                "constraints and repeat or discovery objectives require temporal anchors and relationVisibility.targetRelation HistoricalOnly",
+            );
+        }
+        self.constraints
+            .iter()
+            .try_for_each(StudyConstraint::validate)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, KubeSchema, PartialEq, Serialize)]
@@ -322,6 +452,26 @@ pub struct StudyPinnedInputs {
     pub environment_digest: String,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct StudyConstraintScore {
+    /// Final validation score for this seed. An absent score is undefined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    /// Corresponding reference score for relative comparisons, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct StudyCandidateExclusion {
+    /// Index identifying the candidate across all seeds.
+    pub candidate_index: u32,
+    /// Missing scores, incomplete trials or unmet bounds preventing selection.
+    pub reasons: Vec<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct StudyTrialStatus {
@@ -331,6 +481,10 @@ pub struct StudyTrialStatus {
     pub phase: WorkflowPhase,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation_score: Option<f64>,
+    /// Final validation scores in the same order as the study constraints.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 8))]
+    pub constraint_scores: Vec<StudyConstraintScore>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_ref: Option<ProducedModelReference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -388,6 +542,10 @@ pub struct TrainingStudyStatus {
     /// missing or failed trials.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trials: Vec<StudyTrialStatus>,
+    /// Candidates excluded from final ranking. Inspect the reasons when fewer candidates
+    /// qualify than expected or no winner is selected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidate_exclusions: Vec<StudyCandidateExclusion>,
     /// Number of trials in the study plan. Compare with reported trials to follow study
     /// progress.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

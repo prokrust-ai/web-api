@@ -14,9 +14,11 @@ export type QueryContext = {
   query: Ref<Resource | undefined>
   rows: Ref<Partial<Record<Kind, Resource[]>>>
   loading: Ref<boolean>
+  compact: Ref<boolean>
   errors: Ref<Partial<Record<Kind, string>>>
   refresh: () => Promise<void>
   update: (resource: Resource) => void
+  updateResource: (kind: Kind, resource: Resource) => void
   location: (
     tab: string,
     params?: Record<string, string>,

@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch, onScopeDispose } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Button from 'primevue/button'
 import Message from 'primevue/message'
 import ResourceList from '../components/ResourceList.vue'
+import QueryCreateButton from '../components/QueryCreateButton.vue'
 import ResourceDetail from '../components/ResourceDetail.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { resourceApi, options, session, errorText } from '../api'
+import { resourceTitle } from '../resource-title'
 import { useQueryContext } from '../query-context'
 import { ready, field, text } from '../resources'
-import { queryResourceLocation, queryListLocation } from '../query-resource-navigation'
+import { queryParent } from '../query-lineage'
+import {
+  queryDefinitionLocation,
+  queryResourceLocation,
+  withComparison,
+  queryListLocation,
+} from '../query-resource-navigation'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 const route = useRoute(),
   router = useRouter(),
@@ -20,7 +27,16 @@ const modelName = computed(() => {
   const name = route.params.resourceName || route.query.name
   return typeof name === 'string' ? name : ''
 })
-const diagnostics = computed(() => route.query.view === 'diagnostics' && Boolean(selected.value))
+const standaloneSource = ref<Resource>()
+const source = computed(() => {
+  if (!context) return standaloneSource.value
+  const { name, uid } = producingRun.value
+  return context.rows.value.TrainingRun?.find((run) => run.uid === uid && run.name === name)
+})
+const sourceChecked = ref(false)
+const retained = computed(() => sourceChecked.value && !source.value)
+const diagnostics = computed(() => route.query.view === 'diagnostics' && !source.value)
+const trainingQuery = computed(() => selected.value && queryParent('Model', selected.value))
 const producingRun = computed(() => ({
   name: text(field(selected.value?.spec, 'trainingRunRef.name')),
   uid: text(field(selected.value?.spec, 'trainingRunRef.uid')),
@@ -38,6 +54,8 @@ watch(
     const current = (controller = new AbortController())
     error.value = ''
     selected.value = undefined
+    standaloneSource.value = undefined
+    sourceChecked.value = false
     if (!candidate) return
     try {
       const r = await resourceApi.Model.get(
@@ -60,7 +78,32 @@ watch(
           ...location,
           query: { ...route.query, name: undefined, ...location.query },
         })
+        return
       }
+      const { name, uid: runUid } = producingRun.value
+      if (name && runUid && !context) {
+        try {
+          const run = await resourceApi.TrainingRun.get(
+            { namespace: r.namespace, name },
+            options(current.signal),
+          )
+          if (current.signal.aborted) return
+          if (run.uid === runUid && run.name === name) standaloneSource.value = run
+        } catch {
+          // A retained model still owns its evaluation and saved training history.
+          if (current.signal.aborted) return
+        }
+      }
+      if (source.value && route.query.view === 'diagnostics') {
+        // Legacy model diagnostics links belong to the exact run when it survives.
+        const target = queryResourceLocation('TrainingRun', source.value, context)
+        void router.replace({
+          ...target,
+          query: { ...route.query, name: undefined, ...target.query },
+        })
+        return
+      }
+      sourceChecked.value = true
     } catch (e) {
       if (!current.signal.aborted) error.value = errorText(e)
     }
@@ -73,21 +116,15 @@ function choose(r: Resource) {
 function close() {
   void router.push(queryListLocation('models', context))
 }
-function createPredictions() {
+function createPrediction() {
   if (!selected.value || !ready(selected.value)) return
   session.model = selected.value.name
-  router.push(
-    context
-      ? context.location('predictions', {
-          create: '1',
-          model: selected.value.name,
-          modelUid: selected.value.uid,
-        })
-      : queryListLocation('predictions', undefined, {
-          create: '1',
-          model: selected.value.name,
-          modelUid: selected.value.uid,
-        }),
+  void router.push(
+    queryListLocation('predictions', context, {
+      create: '1',
+      model: selected.value.name,
+      modelUid: selected.value.uid,
+    }),
   )
 }
 </script>
@@ -103,31 +140,33 @@ function createPredictions() {
     <ResourceList kind="Model" title="Published models" @select="choose" />
   </template>
   <template v-else>
-    <div class="actions between model-toolbar">
+    <div :class="{ 'actions between model-toolbar': !context }">
       <RouterLink
+        v-if="!context"
         :to="queryListLocation('models', context)"
         class="back-link model-link"
         aria-label="Back to models"
       >
         <UiIcon name="back" /> Models
       </RouterLink>
-      <Button
+      <QueryCreateButton
         v-if="selected && !diagnostics"
-        label="Create predictions"
-        icon-pos="right"
+        label="New prediction"
         :disabled="!ready(selected)"
-        @click="createPredictions"
-      >
-        <template #icon><UiIcon name="arrow" /></template>
-      </Button>
+        @click="createPrediction"
+      />
     </div>
     <Message v-if="error" severity="error" role="alert">{{ error }}</Message>
-    <div v-else-if="selected" :class="{ 'model-layout': !diagnostics }">
+    <div
+      v-else-if="selected && (sourceChecked || route.query.view !== 'diagnostics')"
+      :class="{ 'model-layout': !diagnostics }"
+    >
       <ResourceDetail
         :key="selected.uid"
         kind="Model"
         :resource="selected"
-        training-navigation
+        result-navigation
+        :retained-model="retained"
         @updated="selected = $event"
         @close="close"
       />
@@ -142,17 +181,36 @@ function createPredictions() {
             <dt>Task</dt>
             <dd>{{ selected.spec?.task || 'Unavailable' }}</dd>
           </div>
+          <div v-if="trainingQuery">
+            <dt>Training query</dt>
+            <dd>
+              <RouterLink :to="queryDefinitionLocation(trainingQuery)" class="model-link">
+                {{
+                  context?.query.value
+                    ? resourceTitle('PredictionQuery', context.query.value)
+                    : trainingQuery.name
+                }}
+                <UiIcon name="arrow" />
+              </RouterLink>
+            </dd>
+          </div>
           <div>
             <dt>Producing run</dt>
             <dd>
               <RouterLink
-                v-if="producingRun.name"
-                :to="queryResourceLocation('TrainingRun', producingRun, context)"
+                v-if="source"
+                :to="withComparison(queryResourceLocation('TrainingRun', source, context), route)"
+                :title="source.name"
                 class="model-link"
               >
-                {{ producingRun.name }} <UiIcon name="arrow" />
+                {{ resourceTitle('TrainingRun', source, context?.rows.value) }}
+                <UiIcon name="arrow" />
               </RouterLink>
-              <span v-else>Unavailable</span>
+              <span v-else-if="!sourceChecked">Checking run…</span>
+              <span v-else
+                >{{ producingRun.name || 'Source' }} unavailable. See Training history for saved
+                metrics.</span
+              >
             </dd>
           </div>
           <div v-for="digest in digests" :key="digest.label">
@@ -217,7 +275,7 @@ function createPredictions() {
   margin: 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 1000px) {
+@media (max-width: 1240px) {
   .model-layout {
     grid-template-columns: minmax(0, 1fr);
   }

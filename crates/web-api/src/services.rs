@@ -21,8 +21,9 @@ use crate::{
         ListResourcesRequest, ListResourcesResponse, ListSnapshotHistoryRequest,
         ListSnapshotHistoryResponse, PreviewArtifactRequest, PreviewArtifactResponse,
         PreviewTableRequest, PreviewTableResponse, Resource, RetrySnapshotPreparationRequest,
-        RetrySnapshotRequest, ReviewDeletionRequest, ReviewDeletionResponse, StreamLogsRequest,
-        StreamLogsResponse, TrainingDiagnosticEventsResponse, TrainingDiagnosticsExportResponse,
+        RetrySnapshotRequest, ReviewDeletionRequest, ReviewDeletionResponse,
+        SetResourceTitleRequest, StreamLogsRequest, StreamLogsResponse,
+        TrainingDiagnosticEventsResponse, TrainingDiagnosticsExportResponse,
         TrainingDiagnosticsSummaryResponse, TrainingMetricSeriesResponse, TrainingReportResponse,
         UpdateResourceRequest, WatchResourceRequest, WatchResourceResponse,
     },
@@ -406,6 +407,13 @@ impl CatalogService for Catalog {
         )
     }
     list!(list_snapshot_preparations, Kind::SnapshotPreparation);
+    async fn set_resource_title(
+        &self,
+        ctx: RequestContext,
+        req: ServiceRequest<'_, SetResourceTitleRequest>,
+    ) -> ServiceResult<Resource> {
+        Response::ok(crate::title::set(self.state.client(&ctx)?, req.to_owned_message()).await?)
+    }
     async fn review_deletion(
         &self,
         ctx: RequestContext,

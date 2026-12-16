@@ -99,7 +99,11 @@ test('switching contexts aborts an open RPC stream and rejects buffered old mess
   try {
     await api.restoreBrowserSession()
     expect(api.selectAccessContext(first.id)).toBe(true)
-    api.session.recentQueries.push({ name: 'private-query', uid: 'private-uid' })
+    api.session.recentQueries.push({
+      name: 'private-query',
+      uid: 'private-uid',
+      title: 'Private title',
+    })
     const oldOptions = api.options()
     const stream = api.training.streamTrainingRunLogs(
       { namespace: 'tenant', name: 'run' },

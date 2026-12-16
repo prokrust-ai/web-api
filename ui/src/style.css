@@ -407,6 +407,8 @@ pre {
   overflow: auto;
 }
 .log {
+  max-height: none;
+  overflow: visible;
   background: var(--color-log-background);
   color: var(--color-log-text);
   min-height: 100px;
@@ -1021,7 +1023,7 @@ summary {
 }
 .sidebar-content {
   position: sticky;
-  top: 20px;
+  top: 22px;
 }
 .workspace-navigation {
   display: grid;
@@ -1142,41 +1144,32 @@ summary {
   .app-layout {
     display: block;
   }
-  .app-sidebar {
-    padding: 8px;
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
-  }
-  .workspace-navigation {
-    display: flex;
-    overflow-x: auto;
-    gap: 2px;
-  }
-  .app-sidebar a {
-    padding: 10px 12px;
-  }
-  .app-sidebar a span {
-    display: none;
-  }
   .app-layout .workspace {
-    padding: 22px 14px;
+    padding: 16px 14px 24px;
   }
   .app-header {
-    height: auto;
-    flex-wrap: wrap;
-    padding: 12px 16px;
-  }
-  .app-header .session {
-    width: 100%;
-    position: relative;
+    min-height: 54px;
+    flex-wrap: nowrap;
     justify-content: flex-start;
-    gap: 10px;
+    padding: 4px 14px;
+    gap: 8px;
   }
-  .session-identity summary {
-    max-width: 58vw;
+  .menu-trigger {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    margin-left: -8px;
+    padding: 0;
+    color: var(--color-text);
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
   }
-  .session-identity {
-    position: static;
+  .menu-trigger:hover {
+    background: var(--color-subtle);
   }
   .query-tabs {
     gap: 20px;
@@ -1255,11 +1248,12 @@ summary {
 }
 @media (max-width: 700px) {
   .header-workspace {
-    --symbol-width: 36px;
-    width: 100%;
+    --symbol-width: 34px;
   }
-  .context-picker {
-    flex: 1;
+  .workspace-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 .context-picker small {
@@ -1348,21 +1342,99 @@ summary {
   }
 }
 @media (max-width: 700px) {
-  .nav-eyebrow,
-  .query-disclosure,
-  .app-sidebar .workspace-subnavigation {
-    display: none;
+  .p-drawer-left .app-sidebar.p-drawer {
+    /* The workspace picker measures its anchor as soon as the menu opens. */
+    animation: none;
+    transition: none;
+    width: min(24rem, calc(100vw - 44px));
+    padding: 0;
+    background: var(--color-surface);
+    color: var(--color-text);
   }
-  .workspace-navigation {
-    justify-content: space-between;
+  .app-sidebar .p-drawer-header {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .app-sidebar .p-drawer-content {
+    padding: 14px;
+    overscroll-behavior: contain;
+  }
+  .app-sidebar .p-drawer-close-button,
+  .query-disclosure {
+    width: 44px;
+    height: 44px;
   }
   .sidebar-content {
     position: static;
   }
   .app-sidebar a {
-    gap: 7px;
-    padding: 10px;
-    font-size: 12px;
+    min-height: 44px;
+    font-size: 0.95rem;
+  }
+  .app-sidebar .workspace-subnavigation a {
+    font-size: 0.875rem;
+    line-height: 26px;
+  }
+  .app-sidebar .nav-eyebrow {
+    margin: 0 0 8px;
+  }
+  .app-sidebar .navigation-group {
+    min-width: 0;
+  }
+  .app-sidebar .session {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    border-top: 1px solid var(--color-border);
+    margin-top: 12px;
+    padding-top: 12px;
+    font-size: 0.875rem;
+  }
+  .app-sidebar .identity-panel {
+    position: static;
+    margin-top: 8px;
+    width: auto;
+    padding: 12px;
+  }
+  .app-sidebar .identity-panel ul {
+    max-height: none;
+    overflow: visible;
+  }
+  .app-sidebar .session-identity summary {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .menu-section {
+    padding: 12px 0;
+    margin-bottom: 8px;
+    border-block: 1px solid var(--color-border);
+  }
+  .menu-section strong {
+    display: block;
+    margin: 0 0 8px 4px;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+  .app-sidebar .menu-section nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .app-sidebar .menu-section nav a {
+    display: flex;
+    gap: 4px;
+    padding: 6px 8px;
+    font-size: 0.86rem;
+    border: 0;
+    white-space: normal;
+  }
+  .app-sidebar .menu-section .query-sections a[aria-current] {
+    color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 13%, var(--color-surface));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1382,8 +1454,15 @@ summary {
     flex-direction: column;
     min-height: min(100%, calc(100dvh - 44px));
   }
+  /* Limit the sticky link to the space below the navigation. */
+  .sidebar-footer {
+    flex: auto;
+    display: grid;
+    align-items: end;
+  }
   .sidebar-docs {
-    margin-top: auto;
+    position: sticky;
+    bottom: 22px;
   }
 }
 

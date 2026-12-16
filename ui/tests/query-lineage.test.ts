@@ -7,7 +7,7 @@ const before = '2026-11-08T00:00:00Z'
 const queryCreated = '2026-11-09T00:00:00Z'
 const after = '2026-11-10T00:00:00Z'
 const later = '2026-11-11T00:00:00Z'
-const queryDigest = 'sha256:query'
+const queryDigest = 'sha256:' + 'c'.repeat(64)
 const graphDigest = 'sha256:graph'
 const artifactDigest = 'sha256:model'
 
@@ -25,7 +25,7 @@ function resource(name: string, spec: JsonObject = {}, status: JsonObject = {}, 
 const query = resource('revenue', {}, { semanticDigest: queryDigest, graphDigest }, queryCreated)
 const queryRef = { name: query.name }
 const studyTemplate = { template: { queryRef } }
-const queryPin = { ...queryRef, uid: query.uid, semanticDigest: queryDigest }
+const queryPin = { ...queryRef, uid: query.uid, generation: 1, semanticDigest: queryDigest }
 const mainRun = resource('current-run', { queryRef }, { phase: 'Succeeded' })
 const mainRunRef = { name: mainRun.name, uid: mainRun.uid }
 const modelSpec = {
@@ -237,4 +237,78 @@ test('retained models remain in the frozen query after a producing run is remove
   expect(
     queryResources(query, { Model: [retained, wrong], TrainingRun: [replaced] }).Model,
   ).toEqual([retained])
+})
+
+test('controller pins override dates and reject replacements or conflicts', () => {
+  const pinned = {
+    ...mainRun,
+    creationTimestamp: query.creationTimestamp,
+    annotations: { 'ml.prokrust.ai/query-ref': JSON.stringify(queryPin) },
+    labels: { 'ml.prokrust.ai/query-uid': query.uid },
+  }
+  const replaced = { ...query, uid: 'replacement', creationTimestamp: before }
+  const detachedTrial = {
+    ...pinned,
+    uid: 'detached-uid',
+    name: 'retained-trial',
+    annotations: { ...pinned.annotations, 'ml.prokrust.ai/training-study-uid': 'removed-study' },
+  }
+  const conflicted = { ...pinned, labels: { 'ml.prokrust.ai/query-uid': 'another' } }
+  const invalid = { ...mainRun, annotations: { 'ml.prokrust.ai/query-ref': '{' } }
+  const labelOnly = { ...mainRun, labels: pinned.labels }
+  const partial = { ...mainRun, annotations: pinned.annotations }
+  const incomplete = {
+    ...mainRun,
+    labels: pinned.labels,
+    annotations: { 'ml.prokrust.ai/query-ref': JSON.stringify({ ...queryPin, generation: 0 }) },
+  }
+  const earlierPin = { ...queryPin, uid: 'previous-query' }
+  const study = {
+    ...resource('study', studyTemplate, { pinnedInputs: { query: earlierPin } }),
+    annotations: pinned.annotations,
+    labels: pinned.labels,
+  }
+  const invalidModel = {
+    ...resource('conflict', modelSpec, { trainingQueryRef: earlierPin }),
+    annotations: pinned.annotations,
+    labels: pinned.labels,
+  }
+  const rows = {
+    TrainingRun: [pinned, detachedTrial, conflicted, invalid, labelOnly, partial, incomplete],
+    TrainingStudy: [study],
+    Model: [invalidModel],
+  }
+  expect(queryResources(query, rows)).toMatchObject({
+    TrainingRun: [pinned, detachedTrial],
+    TrainingStudy: [],
+    Model: [],
+  })
+  expect(queryResources(replaced, rows).TrainingRun).toEqual([])
+})
+
+test('explicit scoring queries own predictions independently of the model and model replacements', () => {
+  const scoring = resource('scoring', {}, {}, queryCreated)
+  const scoringPin = {
+    name: scoring.name,
+    uid: scoring.uid,
+    generation: 1,
+    semanticDigest: queryDigest,
+  }
+  const modelSource = { kind: 'Model', name: model.name, expected: { producerUid: model.uid } }
+  const scored = {
+    ...resource('scored', { modelSource, queryRef: { name: scoring.name } }),
+    annotations: { 'ml.prokrust.ai/query-ref': JSON.stringify(scoringPin) },
+    labels: { 'ml.prokrust.ai/query-uid': scoring.uid },
+  }
+  const pending = resource('pending', { modelSource, queryRef: { name: scoring.name } })
+  const inherited = resource('inherited', { modelSource })
+  const retained = resource(model.name, modelSpec, { trainingQueryRef: queryPin })
+  const rows = { Model: [retained], PredictionRun: [scored, pending, inherited] }
+  expect(queryResources(query, rows).PredictionRun).toEqual([inherited])
+  expect(queryResources(scoring, rows).PredictionRun).toEqual([scored, pending])
+  expect(
+    queryResources({ ...scoring, uid: 'replacement', creationTimestamp: later }, rows)
+      .PredictionRun,
+  ).toEqual([])
+  expect(queryResources(scoring, { PredictionRun: [scored] }).PredictionRun).toEqual([scored])
 })

@@ -4,11 +4,12 @@ import FieldTree from './FieldTree.vue'
 import UiIcon from './UiIcon.vue'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { ref, computed, onScopeDispose, watch } from 'vue'
-import Button from 'primevue/button'
+import RefreshButton from './RefreshButton.vue'
 import Message from 'primevue/message'
 import { training, options, errorText } from '../api'
 import { array, field, identity, object, text } from '../resources'
 import { formatMetric } from '../training-diagnostics'
+import { metricColumns, rankingPopulation } from '../report-metrics'
 import type {
   Resource,
   TrainingReportResponse,
@@ -41,19 +42,13 @@ const splits = computed(() =>
 )
 const rankings = computed(() =>
   splits.value.flatMap((split) => {
-    const diagnostics = object(field(metrics.value, `${split}.taskMetrics.rankingDiagnostics`))
-    return typeof diagnostics.k === 'number' ? [{ split, diagnostics }] : []
+    const taskMetrics = object(field(metrics.value, `${split}.taskMetrics`))
+    const diagnostics = object(taskMetrics.rankingDiagnostics)
+    const metric = props.descriptors?.find((m) => m.key === 'final/' + split + '/ndcg_at_k')
+    const population = rankingPopulation(taskMetrics, metric?.parameters.k)
+    return typeof diagnostics.k === 'number' ? [{ split, diagnostics, population }] : []
   }),
 )
-const metricColumns = [
-  { key: 'mae', wire: 'mae', label: 'MAE', unit: '' },
-  { key: 'mse', wire: 'mse', label: 'MSE', unit: '' },
-  { key: 'microF1', wire: 'micro_f1', label: 'Micro-F1', unit: 'fraction' },
-  { key: 'precisionAtK', wire: 'precision_at_k', label: 'Precision@K', unit: 'fraction' },
-  { key: 'recallAtK', wire: 'recall_at_k', label: 'Recall@K', unit: 'fraction' },
-  { key: 'averagePrecisionAtK', wire: 'map_at_k', label: 'MAP@K', unit: 'fraction' },
-  { key: 'ndcgAtK', wire: 'ndcg_at_k', label: 'NDCG@K', unit: 'fraction' },
-]
 function numeric(path: string) {
   const value = field(metrics.value, path)
   return typeof value === 'number' ? value : undefined
@@ -172,16 +167,7 @@ onScopeDispose(() => controller.abort())
   <section class="panel stack report-panel">
     <div class="actions between report-header">
       <h3>{{ diagnostics ? 'Final evaluation' : 'Evaluation report' }}</h3>
-      <Button
-        label="Reload report"
-        text
-        severity="secondary"
-        size="small"
-        :loading="busy"
-        @click="load"
-      >
-        <template #icon><UiIcon name="refresh" /></template>
-      </Button>
+      <RefreshButton label="Refresh report" show-label :loading="busy" @click="load" />
     </div>
     <Message v-if="error" severity="error" role="alert">{{ error }}</Message>
     <p v-if="busy && !report" class="report-note" role="status">Loading evaluation report…</p>
@@ -241,6 +227,7 @@ onScopeDispose(() => controller.abort())
         :key="ranking.split"
         :split="splitLabel(ranking.split)"
         :diagnostics="ranking.diagnostics"
+        :population="ranking.population"
       />
       <details v-if="horizons.length" class="report-details">
         <summary>Per-horizon results</summary>

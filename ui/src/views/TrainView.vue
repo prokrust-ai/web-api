@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StudyConstraints from '../components/StudyConstraints.vue'
+import { constraintSettings, temporalObjectives, type ConstraintInput } from '../study-constraints'
 import ExpertStrengths from '../components/ExpertStrengths.vue'
 import { anchorSource } from '../observation-inputs'
 import PodPlacement from '../components/PodPlacement.vue'
@@ -46,11 +48,15 @@ import {
   type NegativeSampling,
   objectivesForTask,
 } from '../training-options'
+import { queryHistory, trialStudy } from '../query-history'
+import { resourceTitle } from '../resource-title'
+import QueryHistoryItems from '../components/QueryHistoryItems.vue'
 import ResourceList from '../components/ResourceList.vue'
+import QueryCreateButton from '../components/QueryCreateButton.vue'
 import ResourceDetail from '../components/ResourceDetail.vue'
 import ReviewCreate from '../components/ReviewCreate.vue'
 import { session, resourceApi, options, errorText, workspaceDraftScope } from '../api'
-import { field, object, text } from '../resources'
+import { field, object, ready, text } from '../resources'
 import {
   validName,
   defaultResourceBudget,
@@ -81,6 +87,7 @@ const f = reactive({
   snapshot: context ? '' : session.snapshot,
   snapshotKind: 'GraphSnapshot' as SourceKind,
   objective: 'ValidationMae',
+  constraints: [] as ConstraintInput[],
   checkpoint: 'Automatic',
   validationInterval: '',
   minDelta: '',
@@ -219,12 +226,23 @@ watch(formVisible, (visible) => {
 })
 const temporal = computed(() => query.value?.status?.mode === 'Temporal')
 const task = computed(() => text(query.value?.status?.task))
+const historicalStudy = computed(
+  () =>
+    mode.value === 'TrainingStudy' &&
+    temporal.value &&
+    task.value === 'TemporalLinkPrediction' &&
+    f.historicalLinks,
+)
+const temporalObjective = computed(() => temporalObjectives.some((m) => m.key === f.objective))
 const checkpoints = computed(() => objectivesForRun(task.value))
 const objectives = computed(() =>
-  mode.value === 'TrainingStudy' ? objectivesForTask(task.value) : checkpoints.value,
+  mode.value === 'TrainingStudy'
+    ? objectivesForTask(task.value, historicalStudy.value)
+    : checkpoints.value,
 )
 const checkpoint = computed(() => {
   if (mode.value === 'TrainingStudy' && f.checkpoint !== 'Automatic') return f.checkpoint
+  if (temporalObjective.value || f.independentTemporal) return 'ValidationNdcgAtK'
   return checkpoints.value.includes(f.objective) ? f.objective : 'ValidationLoss'
 })
 const rankingSelection = computed(() =>
@@ -302,14 +320,22 @@ watch(
   { immediate: true },
 )
 watch(
-  [task, mode],
+  [task, mode, historicalStudy],
   ([current]) => {
     if (!current) return
-    if (!objectives.value.includes(f.objective))
+    if (
+      current === 'TemporalLinkPrediction' &&
+      f.independentTemporal &&
+      mode.value === 'TrainingRun'
+    )
+      f.objective = 'ValidationNdcgAtK'
+    else if (!objectives.value.includes(f.objective))
       f.objective =
-        current === 'Regression' && objectives.value.includes('ValidationMae')
-          ? 'ValidationMae'
-          : 'ValidationLoss'
+        temporalObjective.value && supportsRanking(current)
+          ? 'ValidationNdcgAtK'
+          : current === 'Regression' && objectives.value.includes('ValidationMae')
+            ? 'ValidationMae'
+            : 'ValidationLoss'
     if (!checkpoints.value.includes(f.checkpoint)) f.checkpoint = 'Automatic'
     if (!supportsRanking(current)) f.reportRanking = false
     if (current !== 'TemporalLinkPrediction') {
@@ -368,7 +394,33 @@ watch(
   openRouteRun,
   { immediate: true },
 )
-const runDetail = computed(() => Boolean(selected.value && selectedKind.value === 'TrainingRun'))
+const runDetail = computed(() => Boolean(route.params.resourceName || route.query.run))
+const trainingItems = computed(() => queryHistory(context?.rows.value || {})[0].items)
+const comparison = computed(() => {
+  const run = selected.value
+  if (selectedKind.value !== 'TrainingRun' || !run) return
+  const { study, studyUid, studyMetric, studyAxis } = route.query
+  const parent = trialStudy(run, context?.rows.value.TrainingStudy || [])
+  const ref =
+    parent ||
+    (!context &&
+      typeof study === 'string' &&
+      typeof studyUid === 'string' && { name: study, uid: studyUid })
+  if (!ref || !ref.uid || !ref.name) return
+  const target = queryResourceLocation('TrainingStudy', ref, context)
+  const restore = ref.name === study && ref.uid === studyUid
+  return {
+    label: parent ? resourceTitle('TrainingStudy', parent, context?.rows.value) : ref.name,
+    location: {
+      ...target,
+      query: {
+        ...target.query,
+        ...(restore && typeof studyMetric === 'string' ? { metric: studyMetric } : {}),
+        ...(restore && typeof studyAxis === 'string' ? { axis: studyAxis } : {}),
+      },
+    },
+  }
+})
 function select(r: Resource, k: 'TrainingRun' | 'TrainingStudy') {
   void router.push(queryResourceLocation(k, r, context))
 }
@@ -510,6 +562,7 @@ function build() {
       spec.value = {
         template,
         objective: f.objective,
+        ...(historicalStudy.value ? constraintSettings(f.constraints) : {}),
         seeds: seedList,
         grid: {
           ...(dimensions.length ? { hiddenDimensions: dimensions } : {}),
@@ -546,22 +599,34 @@ onBeforeRouteUpdate((to) => {
 })
 </script>
 <template>
+  <QueryCreateButton
+    v-if="context && !formVisible"
+    label="New training"
+    :disabled="!ready(context.query.value)"
+    @click="createTraining"
+  />
   <div v-if="!runDetail" class="page-heading">
     <div>
       <h1 v-if="!context">Train, compare, understand</h1>
-      <h2 v-else>Training</h2>
+      <h2 v-else>{{ formVisible ? 'New training' : 'Training' }}</h2>
     </div>
     <Button v-if="!context && !formVisible" label="New training" @click="createTraining" />
   </div>
   <Message v-if="error && !formVisible" severity="error">{{ error }}</Message>
+  <Teleport v-if="comparison" to="#query-result-actions" :disabled="!context?.compact.value">
+    <RouterLink class="back-link" :to="comparison.location"
+      >{{ context?.compact.value ? '' : '← ' }}All trials in {{ comparison.label }}</RouterLink
+    >
+  </Teleport>
   <RouterLink
-    v-if="runDetail && !context"
+    v-else-if="runDetail && !context"
     :to="queryListLocation('runs', context)"
     class="back-link"
     >← Runs</RouterLink
   >
-  <div :class="formVisible || (selected && !runDetail) ? 'two-col' : 'stack'">
-    <div class="stack">
+  <p v-if="runDetail && !error && !selected" role="status">Opening training…</p>
+  <div :class="formVisible && !context ? 'two-col' : 'stack'">
+    <div v-if="formVisible || selected" class="stack">
       <form v-if="formVisible" class="panel stack" @submit.prevent="build">
         <Message v-if="draftNotice" severity="info">{{ draftNotice }}</Message><Message
           v-if="draftStorageError"
@@ -609,7 +674,10 @@ onBeforeRouteUpdate((to) => {
           />
         </div>
         <div v-if="context" class="field">
-          <span class="muted">Query</span><strong>{{ context.query.value?.name }}</strong>
+          <span class="muted">Query</span
+          ><strong>{{
+            context.query.value && resourceTitle('PredictionQuery', context.query.value)
+          }}</strong>
         </div>
         <ResourcePicker
           v-else
@@ -639,7 +707,7 @@ onBeforeRouteUpdate((to) => {
               input-id="objective"
               aria-label="Selection objective"
               v-model="f.objective"
-              :disabled="f.independentTemporal"
+              :disabled="f.independentTemporal && mode !== 'TrainingStudy'"
               :options="objectiveChoices(objectives)"
               option-label="label"
               option-value="value"
@@ -648,6 +716,25 @@ onBeforeRouteUpdate((to) => {
               >K comes from the query’s TOP value. NDCG rewards earlier hits. Recall measures how
               many relevant items appear.</small
             >
+            <small
+              v-if="mode === 'TrainingStudy' && task === 'TemporalLinkPrediction'"
+              class="muted"
+            >
+              <template v-if="historicalStudy">
+                Repeat targets have a link at the cutoff. Discovery targets have none. Recall
+                measures hits among relevant targets, precision among recommendations, and share
+                measures the fraction of recommendations in each group. Repeat, discovery and
+                personal frequency comparisons require RANK TOP K with no filter inside the target
+                aggregate.
+                <template v-if="temporalObjective"
+                  >Automatic checkpoint selection uses NDCG@K.</template
+                >
+              </template>
+              <template v-else
+                >Include historical links below to compare repeat and discovery metrics and set
+                study constraints.</template
+              >
+            </small>
           </div>
           <div class="field">
             <label for="seeds"
@@ -844,6 +931,7 @@ onBeforeRouteUpdate((to) => {
               window. Leave off to mask the entire relation.</small
             >
           </div>
+          <StudyConstraints v-if="historicalStudy" v-model="f.constraints" />
         </div>
         <details>
           <summary>Model settings and compute budget</summary>
@@ -1145,12 +1233,22 @@ onBeforeRouteUpdate((to) => {
         :key="selected.uid"
         :kind="selectedKind"
         :resource="selected"
-        :training-navigation="runDetail"
+        :result-navigation="runDetail"
         @updated="selected = $event"
         @close="close"
       />
     </div>
-    <aside v-if="!runDetail" class="stack">
+    <section
+      v-if="context && !runDetail && !formVisible"
+      class="panel"
+      aria-label="Training history"
+    >
+      <QueryHistoryItems :items="trainingItems" />
+      <p v-if="!trainingItems.length" role="status" class="muted">
+        {{ context.loading.value ? 'Loading training…' : 'No runs or studies for this query yet.' }}
+      </p>
+    </section>
+    <aside v-if="!context && !runDetail" class="stack">
       <ResourceList
         kind="TrainingStudy"
         title="Studies"

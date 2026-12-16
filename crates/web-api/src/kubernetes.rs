@@ -93,7 +93,7 @@ pub(crate) fn workspace_title(namespace: &Namespace) -> Option<String> {
         .metadata
         .annotations
         .as_ref()?
-        .get("prokrust.ai/workspace-title")?
+        .get(crate::title::ANNOTATION)?
         .trim();
     (!title.is_empty()).then(|| title.to_owned())
 }
@@ -694,6 +694,20 @@ fn validate_observation_inputs(kind: Kind, spec: &Value) -> Result<(), ConnectEr
                 "choose Masked or HistoricalOnly for targetRelation",
             )
         })?;
+    if matches!(kind, Kind::TrainingStudy) {
+        let objective: Option<prokrust_api::StudyObjective> =
+            serde_json::from_value(spec["objective"].clone())
+                .map_err(|_| invalid("spec.objective", "unknown study objective"))?;
+        if spec.get("constraints").is_some()
+            || objective.is_some_and(|o| o.temporal_metric().is_some())
+        {
+            let study: prokrust_api::TrainingStudySpec = serde_json::from_value(spec.clone())
+                .map_err(|_| invalid("spec", "invalid training study or constraint fields"))?;
+            study
+                .validate_selection()
+                .map_err(|reason| invalid("spec", reason))?;
+        }
+    }
     if matches!(kind, Kind::TrainingStudy) && !spec["grid"]["expertPlans"].is_null() {
         let grid: prokrust_api::TrainingStudyGrid = serde_json::from_value(spec["grid"].clone())
             .map_err(|_| invalid("spec.grid", "invalid study grid"))?;
@@ -1194,6 +1208,47 @@ mod tests {
         template["model"]["linkTraining"]["excludeSeen"] = json!(true);
         template.as_object_mut().unwrap().remove("anchors");
         check(&template, false);
+    }
+
+    #[test]
+    fn study_preflight_validates_selection_without_changing_checkpoints() {
+        let mut study = json!({
+            "template":{
+                "anchors":{"start":"2025-01-01T00:00:00Z","end":"2026-01-01T00:00:00Z","step":"4h"},
+                "queryRef":{"name":"query"},
+                "graphSnapshotSource":{"kind":"SnapshotPreparation","name":"prep"},
+                "split":{"type":"TemporalRatio","train":0.7,"validation":0.15,"test":0.15},
+                "model":{"hiddenDimension":8,"layers":1,"fanout":[4],"temporalStrategy":"Last",
+                    "dropout":0.0,"learningRate":0.001,"batchSize":2,"maxEpochs":3,
+                    "earlyStoppingPatience":1,"validationMetric":"NdcgAtK",
+                    "relationVisibility":{"targetRelation":"HistoricalOnly"}},
+                "resources":{"requests":{"cpu":"1"}}
+            },
+            "objective":"ValidationDiscoveryRecallAtK","seeds":["42"],
+            "grid":{},"maxTrials":1,"maxConcurrentTrials":1,
+            "constraints":[
+                {"metric":"ValidationNdcgAtK","baseline":"PersonalFrequency","minRatio":0.95},
+                {"metric":"ValidationRepeatShareAtK","min":0.3,"max":0.7}
+            ]
+        });
+        let original = study.clone();
+        validate_observation_inputs(Kind::TrainingStudy, &study).unwrap();
+        assert_eq!(study, original);
+        for bad in [
+            json!({"metric":"ValidationNdcgAtK","minRatio":1.0}),
+            json!({"metric":"ValidationNdcgAtK","baseline":"PersonalFrequency","minRatio":1,"max":1}),
+            json!({"metric":"ValidationRepeatShareAtK","min":0.9,"max":0.1}),
+            json!({"metric":"ValidationRepeatShareAtK","min":-1}),
+            json!({"metric":"ValidationRecallAtK","max":1}),
+        ] {
+            study["constraints"][0] = bad;
+            assert!(validate_observation_inputs(Kind::TrainingStudy, &study).is_err());
+        }
+        study["constraints"] = json!([]);
+        study["template"]["model"]["relationVisibility"]["targetRelation"] = json!("Masked");
+        assert!(validate_observation_inputs(Kind::TrainingStudy, &study).is_err());
+        study["objective"] = json!("ValidationNdcgAtK");
+        validate_observation_inputs(Kind::TrainingStudy, &study).unwrap();
     }
 
     #[test]

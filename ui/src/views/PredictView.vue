@@ -25,6 +25,7 @@ import {
   type DestinationReference,
 } from '../prediction-destination'
 import ResourceList from '../components/ResourceList.vue'
+import QueryCreateButton from '../components/QueryCreateButton.vue'
 import ResourceDetail from '../components/ResourceDetail.vue'
 import ReviewCreate from '../components/ReviewCreate.vue'
 import UiIcon from '../components/UiIcon.vue'
@@ -397,18 +398,14 @@ watch(
 )
 </script>
 <template>
-  <div v-if="opening || formVisible" class="actions between prediction-toolbar">
-    <RouterLink
-      :to="queryListLocation('predictions', context)"
-      class="back-link predictions-back"
-      aria-label="Back to predictions"
-    >
-      <UiIcon name="back" /> Predictions
-    </RouterLink>
-    <Button v-if="opening" label="New prediction" @click="createPrediction">
-      <template #icon><UiIcon name="plus" /></template>
-    </Button>
-  </div>
+  <RouterLink
+    v-if="!context && (opening || formVisible)"
+    :to="queryListLocation('predictions', context)"
+    class="back-link predictions-back"
+    aria-label="Back to predictions"
+  >
+    <UiIcon name="back" /> Predictions
+  </RouterLink>
   <div v-if="!opening" class="page-heading">
     <div>
       <component :is="context ? 'h2' : 'h1'">{{
@@ -416,9 +413,7 @@ watch(
       }}</component>
       <p v-if="!formVisible">Run batch scoring jobs or deploy models as online endpoints.</p>
     </div>
-    <Button v-if="!formVisible" label="New prediction" @click="createPrediction">
-      <template #icon><UiIcon name="plus" /></template>
-    </Button>
+    <QueryCreateButton v-if="!formVisible" label="New prediction" @click="createPrediction" />
   </div>
   <template v-if="opening">
     <Message v-if="error" severity="error" role="alert">{{ error }}</Message>
@@ -427,12 +422,13 @@ watch(
       :key="selected.uid"
       :resource="selected"
       :kind="selectedKind"
+      :result-navigation="!!context"
       @updated="selected = $event"
       @close="close"
     />
     <p v-else class="muted" role="status">Opening prediction…</p>
   </template>
-  <div v-else :class="{ 'prediction-layout': formVisible }">
+  <div v-else :class="{ 'prediction-layout': formVisible && !context }">
     <form v-if="formVisible" class="panel prediction-form" @submit.prevent="build">
       <div class="actions" role="group" aria-label="Prediction type">
         <Button
@@ -859,7 +855,11 @@ watch(
         </Button>
       </footer>
     </form>
-    <div class="prediction-inventory" :class="{ 'is-sidebar': formVisible }">
+    <div
+      v-if="!context || !formVisible"
+      class="prediction-inventory"
+      :class="{ 'is-sidebar': formVisible }"
+    >
       <ResourceList
         kind="PredictionRun"
         title="Batch runs"
@@ -884,10 +884,8 @@ watch(
 </template>
 
 <style scoped>
-.prediction-toolbar {
-  margin-bottom: 1rem;
-}
 .predictions-back {
+  margin-bottom: 1rem;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;

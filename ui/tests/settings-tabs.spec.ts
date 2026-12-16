@@ -155,5 +155,12 @@ test('signed-in users without workspaces can open installation and browser setti
     'aria-selected',
     'true',
   )
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  const menu = page.getByRole('dialog', { name: 'Workspace menu' })
+  await expect(menu.getByRole('link', { name: 'Installation', exact: true })).toHaveCount(1)
+  await menu.getByRole('link', { name: 'Browser', exact: true }).click()
+  await expect(menu).toBeHidden()
+  await expect(page.getByRole('combobox', { name: 'Appearance' })).toHaveValue('dark')
   expect(requests).toEqual([])
 })

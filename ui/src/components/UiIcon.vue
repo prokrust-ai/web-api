@@ -1,5 +1,7 @@
 <script setup lang="ts">
 const icons = {
+  menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  edit: '<path d="m15 5 4 4m-16 12 5-1 13-13a2.85 2.85 0 0 0-4-4L4 16z"/>',
   activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
   back: '<path d="M20 12H4m6-6-6 6 6 6"/>',

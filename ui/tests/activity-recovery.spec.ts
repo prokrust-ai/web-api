@@ -34,8 +34,9 @@ test('Study deletion preserves children by default and explicit removal carries 
   await navigate(page, '/train')
   await page.getByRole('button', { name: 'reviewed-study', exact: true }).click()
   const detail = page
-    .locator('section.panel')
+    .locator('section.resource-detail-panel')
     .filter({ has: page.getByRole('heading', { name: 'reviewed-study', exact: true }) })
+  await detail.getByLabel('More study actions').click()
   await detail.getByRole('button', { name: 'Delete…', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Delete TrainingStudy', exact: true })
   const checkbox = dialog.getByRole('checkbox', { name: 'Also delete child training runs (1)' })
