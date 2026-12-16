@@ -3490,7 +3490,7 @@ dependencies = [
 
 [[package]]
 name = "prokrust-api"
-version = "0.27.0-rc.2"
+version = "0.27.0"
 dependencies = [
  "hex",
  "k8s-openapi",
@@ -3558,7 +3558,7 @@ dependencies = [
 
 [[package]]
 name = "prokrust-contracts"
-version = "0.21.0-rc.2"
+version = "0.21.0"
 dependencies = [
  "semver",
  "serde",
