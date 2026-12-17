@@ -15,6 +15,7 @@ use crate::aws_diagnostic::AwsCredentialDiagnostic;
 use crate::aws_identity::{AwsIdentityProvider, AwsRoleArn};
 use crate::{S3Error, invalid};
 
+const SYSTEM_TOKEN_FILE: &str = "/var/run/prokrust/aws/token";
 const REFRESH_WINDOW: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug)]
@@ -23,15 +24,11 @@ struct InjectedIdentity {
     role_arn: String,
     token_file: PathBuf,
     container_uri: Option<String>,
+    system: bool,
 }
 
 impl InjectedIdentity {
-    fn read(
-        provider: AwsIdentityProvider,
-        role_arn: &str,
-        get: impl Fn(&str) -> Option<String>,
-    ) -> Result<Self, S3Error> {
-        AwsRoleArn::parse(role_arn)?;
+    fn reject_ambient(get: &impl Fn(&str) -> Option<String>) -> Result<(), S3Error> {
         for key in [
             "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY",
@@ -48,6 +45,57 @@ impl InjectedIdentity {
                 )));
             }
         }
+        Ok(())
+    }
+
+    fn system(
+        role_arn: &str,
+        token_file: &str,
+        get: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, S3Error> {
+        AwsRoleArn::parse(role_arn)?;
+        Self::reject_ambient(&get)?;
+        if get("RP_ARTIFACT_AUTH_MODE").as_deref() != Some("workspace-irsa")
+            || get("RP_ARTIFACT_WEB_IDENTITY_TOKEN_FILE").as_deref() != Some(token_file)
+        {
+            return Err(invalid(
+                "System IRSA requires the dedicated STS token projection",
+            ));
+        }
+        for key in [
+            "AWS_ROLE_ARN",
+            "AWS_WEB_IDENTITY_TOKEN_FILE",
+            "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+            "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+            "AWS_PROFILE",
+            "AWS_SHARED_CREDENTIALS_FILE",
+            "AWS_CONFIG_FILE",
+            "RP_ARTIFACT_AWS_ROLE_ARN",
+            "RP_ARTIFACT_AWS_IDENTITY_PROVIDER",
+            "RP_ARTIFACT_ACCESS_KEY_ID_FILE",
+            "RP_ARTIFACT_SECRET_ACCESS_KEY_FILE",
+            "RP_ARTIFACT_SESSION_TOKEN_FILE",
+        ] {
+            if get(key).is_some() {
+                return Err(invalid(format!("{key} conflicts with System IRSA")));
+            }
+        }
+        Ok(Self {
+            provider: AwsIdentityProvider::Irsa,
+            role_arn: role_arn.into(),
+            token_file: token_file.into(),
+            container_uri: None,
+            system: true,
+        })
+    }
+
+    fn read(
+        provider: AwsIdentityProvider,
+        role_arn: &str,
+        get: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, S3Error> {
+        AwsRoleArn::parse(role_arn)?;
+        Self::reject_ambient(&get)?;
         let required = |name: &str| {
             get(name).filter(|value| !value.is_empty()).ok_or_else(|| {
                 invalid(format!(
@@ -112,17 +160,26 @@ impl InjectedIdentity {
             role_arn: role_arn.into(),
             token_file: token_file.into(),
             container_uri,
+            system: false,
         })
     }
 
     fn from_environment(provider: AwsIdentityProvider, role_arn: &str) -> Result<Self, S3Error> {
-        Self::read(provider, role_arn, |name| {
-            std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
-        })
+        Self::read(provider, role_arn, environment)
     }
 
     fn verify_unchanged(&self) -> Result<(), S3Error> {
-        let live = Self::from_environment(self.provider, &self.role_arn)?;
+        let live = if self.system {
+            Self::system(
+                &self.role_arn,
+                self.token_file
+                    .to_str()
+                    .ok_or_else(|| invalid("Invalid System token path"))?,
+                environment,
+            )?
+        } else {
+            Self::from_environment(self.provider, &self.role_arn)?
+        };
         if self.token_file != live.token_file || self.container_uri != live.container_uri {
             return Err(invalid(
                 "AWS identity injection changed after provider initialization",
@@ -133,6 +190,10 @@ impl InjectedIdentity {
         }
         Ok(())
     }
+}
+
+fn environment(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
 }
 
 #[derive(Debug)]
@@ -153,6 +214,7 @@ struct AwsExchange {
     region: String,
     sts_endpoint: String,
     container: Option<EcsCredentialsProvider>,
+    session_policy: Option<String>,
 }
 
 impl AwsExchange {
@@ -216,6 +278,7 @@ impl IdentityExchange for AwsExchange {
                     .role_arn(&self.injection.role_arn)
                     .role_session_name("prokrust-runtime")
                     .web_identity_token(token)
+                    .set_policy(self.session_policy.clone())
                     .send()
                     .await
                     .map_err(|error| {
@@ -354,17 +417,130 @@ pub fn workload_identity_credentials(
     role_arn: &str,
     region: &str,
 ) -> Result<SharedCredentialsProvider, S3Error> {
-    let role = AwsRoleArn::parse(role_arn)?;
+    let injection = InjectedIdentity::from_environment(provider, role_arn)?;
+    verified_provider(injection, region, SystemIrsaScope::Writer)
+}
+
+/// Session permissions for an installation using its own projected service account token.
+/// The caller must authorize the workspace, exact role and storage root before construction.
+#[derive(Clone, Copy, Debug)]
+pub enum SystemIrsaScope<'a> {
+    /// Use the workspace writer's IAM grants for publication and verification.
+    Writer,
+    /// Read objects below an approved storage root, including S3-managed KMS decryption.
+    ReadOnly { bucket: &'a str, prefix: &'a str },
+    /// List and delete only at the four frozen profile cleanup prefixes.
+    Cleanup {
+        bucket: &'a str,
+        prefixes: &'a [String; 4],
+    },
+}
+
+fn bucket_arn(partition: &str, bucket: &str) -> Result<String, S3Error> {
+    let uri = crate::S3Uri::parse(&format!("s3://{bucket}/"))?;
+    if uri.bucket != bucket {
+        return Err(invalid("Invalid session bucket"));
+    }
+    Ok(format!("arn:{partition}:s3:::{bucket}"))
+}
+
+fn policy_prefix(prefix: &str) -> Result<String, S3Error> {
+    // IAM wildcards and policy variables must never come from a storage key.
+    if !prefix.is_ascii()
+        || prefix.chars().any(char::is_control)
+        || prefix.contains(['*', '?', '\\'])
+        || prefix.contains("${")
+        || prefix.starts_with('/')
+        || prefix.ends_with("//")
+    {
+        return Err(invalid("Invalid session prefix"));
+    }
+    crate::canonical_prefix(prefix)
+}
+
+impl SystemIrsaScope<'_> {
+    fn policy(self, role: &AwsRoleArn, region: &str) -> Result<Option<String>, S3Error> {
+        use serde_json::json;
+        let statements = match self {
+            Self::Writer => return Ok(None),
+            Self::ReadOnly { bucket, prefix } => {
+                let arn = bucket_arn(&role.partition, bucket)?;
+                let root = policy_prefix(prefix)?;
+                json!([
+                    {"Effect":"Deny","NotAction":["s3:GetObject","s3:GetObjectVersion","kms:Decrypt","sts:GetCallerIdentity"],"Resource":"*"},
+                    {"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion"],"Resource":format!("{arn}/{root}*")},
+                    {"Effect":"Allow","Action":"kms:Decrypt","Resource":"*",
+                     "Condition":{"StringEquals":{"kms:ViaService":format!("s3.{region}.amazonaws.com")}}}
+                ])
+            }
+            Self::Cleanup { bucket, prefixes } => {
+                let arn = bucket_arn(&role.partition, bucket)?;
+                let mut objects = Vec::new();
+                for prefix in prefixes {
+                    if prefix.is_empty() || policy_prefix(prefix)? != *prefix {
+                        return Err(invalid("Cleanup requires canonical nonempty prefixes"));
+                    }
+                    objects.push(format!("{arn}/{prefix}*"));
+                }
+                json!([
+                    {"Effect":"Allow","Action":"s3:ListBucket","Resource":arn,
+                     "Condition":{"StringEquals":{"s3:prefix":prefixes}}},
+                    {"Effect":"Allow","Action":"s3:DeleteObject","Resource":objects}
+                ])
+            }
+        };
+        let policy = json!({"Version":"2012-10-17","Statement":statements}).to_string();
+        if policy.len() > 2048 {
+            return Err(invalid("System IRSA session policy exceeds the STS limit"));
+        }
+        Ok(Some(policy))
+    }
+}
+
+/// Exchange the installation's dedicated STS projection for one authorized IRSA role.
+/// Each provider has its own refresh cache. Never pass a role from an artifact URI or API request.
+pub fn system_irsa_credentials(
+    role_arn: &str,
+    region: &str,
+    scope: SystemIrsaScope<'_>,
+) -> Result<SharedCredentialsProvider, S3Error> {
+    let injection = InjectedIdentity::system(role_arn, SYSTEM_TOKEN_FILE, environment)?;
+    verified_provider(injection, region, scope)
+}
+
+/// Build an object_store provider restricted to reads under the authorized S3 root.
+pub fn system_irsa_read_only_object_store_credentials(
+    role_arn: &str,
+    region: &str,
+    bucket: &str,
+    prefix: &str,
+) -> Result<object_store::aws::AwsCredentialProvider, S3Error> {
+    Ok(Arc::new(ObjectStoreAwsCredentials(
+        system_irsa_credentials(
+            role_arn,
+            region,
+            SystemIrsaScope::ReadOnly { bucket, prefix },
+        )?,
+    )))
+}
+
+fn verified_provider(
+    injection: InjectedIdentity,
+    region: &str,
+    scope: SystemIrsaScope<'_>,
+) -> Result<SharedCredentialsProvider, S3Error> {
+    let role = AwsRoleArn::parse(&injection.role_arn)?;
     role.endpoint_suffix(region)?;
     let sts_suffix = if role.partition == "aws-cn" {
         "api.amazonwebservices.com.cn"
     } else {
         "api.aws"
     };
-    let injection = InjectedIdentity::from_environment(provider, role_arn)?;
     injection.verify_unchanged()?;
+    let provider = injection.provider;
     let exchange = AwsExchange {
         injection,
+        session_policy: scope.policy(&role, region)?,
         region: region.into(),
         sts_endpoint: format!("https://sts.{region}.{sts_suffix}"),
         container: (provider == AwsIdentityProvider::EksPodIdentity)
@@ -507,6 +683,128 @@ mod tests {
         assert!(read(&irsa, AwsIdentityProvider::EksPodIdentity).is_err());
     }
 
+    #[test]
+    fn system_projection_requires_opt_in_and_rejects_ambient_providers() {
+        let config = BTreeMap::from([
+            ("RP_ARTIFACT_AUTH_MODE", "workspace-irsa"),
+            ("RP_ARTIFACT_WEB_IDENTITY_TOKEN_FILE", SYSTEM_TOKEN_FILE),
+        ]);
+        let read = |vars: &BTreeMap<&str, &str>| {
+            InjectedIdentity::system(ROLE, SYSTEM_TOKEN_FILE, |key| {
+                vars.get(key).map(|s| s.to_string())
+            })
+        };
+        let projected = read(&config).unwrap();
+        assert!(projected.system);
+        assert_eq!(projected.token_file, Path::new(SYSTEM_TOKEN_FILE));
+        for key in config.keys() {
+            let mut missing = config.clone();
+            missing.remove(key);
+            assert!(read(&missing).is_err());
+        }
+        for key in [
+            "RP_ARTIFACT_WEB_IDENTITY_TOKEN_FILE",
+            "RP_ARTIFACT_AUTH_MODE",
+            "RP_ARTIFACT_AWS_ROLE_ARN",
+            "RP_ARTIFACT_AWS_IDENTITY_PROVIDER",
+            "RP_ARTIFACT_SECRET_ACCESS_KEY_FILE",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_ROLE_ARN",
+            "AWS_WEB_IDENTITY_TOKEN_FILE",
+            "AWS_ENDPOINT_URL_STS",
+            "AWS_ENDPOINT_URL_S3",
+            "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+            "AWS_PROFILE",
+            "AWS_CONFIG_FILE",
+        ] {
+            let mut mixed = config.clone();
+            mixed.insert(key, "conflict");
+            assert!(read(&mixed).is_err(), "{key}");
+        }
+        assert!(InjectedIdentity::system("bogus", SYSTEM_TOKEN_FILE, |_| None).is_err());
+    }
+
+    #[test]
+    fn sessions_are_bound_to_literal_object_roots_and_operation() {
+        use serde_json::{Value, json};
+        let role = AwsRoleArn::parse(ROLE).unwrap();
+        let policy = |scope: SystemIrsaScope<'_>| scope.policy(&role, "us-east-1");
+        assert_eq!(policy(SystemIrsaScope::Writer).unwrap(), None);
+        let read = |bucket, prefix| policy(SystemIrsaScope::ReadOnly { bucket, prefix });
+        let api: Value = serde_json::from_str(&read("store", "team").unwrap().unwrap()).unwrap();
+        let statements = &api["Statement"];
+        assert_eq!(statements[0]["Effect"], "Deny");
+        assert_eq!(
+            statements[0]["NotAction"],
+            json!([
+                "s3:GetObject",
+                "s3:GetObjectVersion",
+                "kms:Decrypt",
+                "sts:GetCallerIdentity"
+            ])
+        );
+        assert_eq!(statements[1]["Resource"], "arn:aws:s3:::store/team/*");
+        assert_eq!(
+            statements[1]["Action"],
+            json!(["s3:GetObject", "s3:GetObjectVersion"])
+        );
+        assert_eq!(
+            statements[2]["Condition"]["StringEquals"]["kms:ViaService"],
+            "s3.us-east-1.amazonaws.com"
+        );
+        for prefix in [
+            "*",
+            "team?",
+            "${aws:username}",
+            "a/../b",
+            "/x",
+            "x//",
+            "x//y",
+            "x\\y",
+            "x\ny",
+        ] {
+            assert!(read("store", prefix).is_err(), "{prefix}");
+        }
+        for bucket in ["*", "store/*", "bucket/other", "bucket/", ""] {
+            assert!(read(bucket, "team").is_err(), "{bucket}");
+        }
+        let mut prefixes = [
+            "a/profiles/id/",
+            "b/profiles/id/",
+            "b/runs/id/",
+            "c/runs/id/",
+        ]
+        .map(String::from);
+        let cleanup = |prefixes: &[String; 4]| {
+            policy(SystemIrsaScope::Cleanup {
+                bucket: "store",
+                prefixes,
+            })
+        };
+        let gc: Value = serde_json::from_str(&cleanup(&prefixes).unwrap().unwrap()).unwrap();
+        let statements = &gc["Statement"];
+        assert_eq!(statements[0]["Action"], "s3:ListBucket");
+        assert_eq!(
+            statements[0]["Condition"]["StringEquals"]["s3:prefix"],
+            json!(prefixes)
+        );
+        assert_eq!(statements[1]["Action"], "s3:DeleteObject");
+        assert_eq!(
+            statements[1]["Resource"],
+            json!(prefixes.clone().map(|p| format!("arn:aws:s3:::store/{p}*")))
+        );
+        for invalid in [
+            "",
+            "a/id",
+            "a/*/",
+            "a/../",
+            &format!("{}/", "a".repeat(1024)),
+        ] {
+            prefixes[0] = invalid.into();
+            assert!(cleanup(&prefixes).is_err());
+        }
+    }
+
     #[derive(Debug)]
     struct FakeExchange {
         calls: AtomicUsize,
@@ -579,6 +877,7 @@ mod tests {
                     // Only this private test constructor accepts a loopback STS fixture.
                     sts_endpoint: std::env::var("PROKRUST_SYNTHETIC_STS_ENDPOINT").unwrap(),
                     container: None,
+                    session_policy: None,
                 });
                 let provider = Arc::new(VerifiedCredentials {
                     role: AwsRoleArn::parse(ROLE).unwrap(),
@@ -587,7 +886,7 @@ mod tests {
                 });
                 assert_eq!(
                     provider.credentials().await.unwrap().access_key_id(),
-                    "ASIASYNTHETIC0"
+                    "ASIASYNTHETICreader0"
                 );
                 std::fs::write(&token_path, "synthetic-rotated-token").unwrap();
                 *provider.cached.lock().await = None;
@@ -609,12 +908,11 @@ mod tests {
                 ));
                 assert_eq!(
                     adapter.get_credential().await.unwrap().key_id,
-                    "ASIASYNTHETIC1"
+                    "ASIASYNTHETICreader1"
                 );
             });
             return;
         }
-        use std::io::{Read, Write};
         let directory = std::env::temp_dir().join(format!(
             "prokrust-synthetic-irsa-refresh-{}",
             std::process::id()
@@ -622,6 +920,108 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let token_path = directory.join("token");
         std::fs::write(&token_path, "synthetic-initial-token").unwrap();
+        let (endpoint, server) = sts_fixture("reader", false);
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "aws_identity_provider::tests::irsa_refresh_rereads_rotated_token_and_object_store_shares_verification", "--nocapture"])
+            .env_clear().env(CHILD,"1")
+            .env("AWS_ROLE_ARN",ROLE).env("AWS_WEB_IDENTITY_TOKEN_FILE",&token_path)
+            .env("PROKRUST_SYNTHETIC_STS_ENDPOINT",endpoint)
+            .output().unwrap();
+        // Synthetic fixture output contains no customer tokens or credentials.
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        server.join().unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn system_roles_use_independent_verified_sessions_and_refresh_tokens() {
+        const CHILD: &str = "PROKRUST_SYNTHETIC_SYSTEM_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let token = environment("RP_ARTIFACT_WEB_IDENTITY_TOKEN_FILE").unwrap();
+            let make = |name: &str, scope: SystemIrsaScope<'_>| {
+                let arn = format!("arn:aws:iam::123456789012:role/path/{name}");
+                let role = AwsRoleArn::parse(&arn).unwrap();
+                let exchange = AwsExchange {
+                    injection: InjectedIdentity::system(&arn, &token, environment).unwrap(),
+                    region: "us-east-1".into(),
+                    sts_endpoint: environment(name).unwrap(),
+                    container: None,
+                    session_policy: scope.policy(&role, "us-east-1").unwrap(),
+                };
+                VerifiedCredentials {
+                    role,
+                    exchange: Arc::new(exchange),
+                    cached: Mutex::new(None),
+                }
+            };
+            let alpha = make(
+                "alpha",
+                SystemIrsaScope::ReadOnly {
+                    bucket: "alpha-store",
+                    prefix: "team/",
+                },
+            );
+            let beta = make("beta", SystemIrsaScope::Writer);
+            tokio::runtime::Runtime::new().unwrap().block_on(async {
+                let (a, b) = tokio::join!(alpha.credentials(), beta.credentials());
+                assert_eq!(a.unwrap().access_key_id(), "ASIASYNTHETICalpha0");
+                assert_eq!(b.unwrap().access_key_id(), "ASIASYNTHETICbeta0");
+                std::fs::write(&token, "synthetic-rotated-token").unwrap();
+                *alpha.cached.lock().await = None;
+                assert_eq!(
+                    alpha.credentials().await.unwrap().access_key_id(),
+                    "ASIASYNTHETICalpha1"
+                );
+                assert_eq!(
+                    beta.credentials().await.unwrap().access_key_id(),
+                    "ASIASYNTHETICbeta0"
+                );
+                *beta.cached.lock().await = None;
+                assert_eq!(
+                    beta.credentials().await.unwrap().access_key_id(),
+                    "ASIASYNTHETICbeta1"
+                );
+                std::fs::remove_file(&token).unwrap();
+                *alpha.cached.lock().await = None;
+                assert!(alpha.credentials().await.is_err());
+                assert!(alpha.cached.lock().await.is_none());
+                assert_eq!(
+                    beta.credentials().await.unwrap().access_key_id(),
+                    "ASIASYNTHETICbeta1"
+                );
+            });
+            return;
+        }
+        let directory =
+            std::env::temp_dir().join(format!("prokrust-system-irsa-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let token = directory.join("token");
+        std::fs::write(&token, "synthetic-initial-token").unwrap();
+        let (alpha, a) = sts_fixture("alpha", true);
+        let (beta, b) = sts_fixture("beta", false);
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "aws_identity_provider::tests::system_roles_use_independent_verified_sessions_and_refresh_tokens", "--nocapture"])
+            .env_clear().env(CHILD,"1")
+            .env("RP_ARTIFACT_AUTH_MODE", "workspace-irsa")
+            .env("RP_ARTIFACT_WEB_IDENTITY_TOKEN_FILE", token)
+            .env("alpha",alpha).env("beta",beta)
+            .output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        a.join().unwrap();
+        b.join().unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn sts_fixture(role: &'static str, read_only: bool) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
@@ -662,31 +1062,26 @@ mod tests {
                     };
                     assert!(request.contains("Action=AssumeRoleWithWebIdentity"));
                     assert!(request.contains(token));
+                    assert!(request.contains(&format!("%2F{role}")));
+                    assert_eq!(request.contains("Policy="), read_only);
+                    if read_only {
+                        assert!(request.contains("GetObject") && request.contains("alpha-store"));
+                        assert!(!request.contains("PutObject"));
+                    }
                     format!(
-                        "<AssumeRoleWithWebIdentityResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>ASIASYNTHETIC{}</AccessKeyId><SecretAccessKey>synthetic-secret</SecretAccessKey><SessionToken>synthetic-session</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration></Credentials></AssumeRoleWithWebIdentityResult><ResponseMetadata><RequestId>synthetic</RequestId></ResponseMetadata></AssumeRoleWithWebIdentityResponse>",
+                        "<AssumeRoleWithWebIdentityResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>ASIASYNTHETIC{role}{}</AccessKeyId><SecretAccessKey>synthetic-secret</SecretAccessKey><SessionToken>synthetic-session</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration></Credentials></AssumeRoleWithWebIdentityResult><ResponseMetadata><RequestId>synthetic</RequestId></ResponseMetadata></AssumeRoleWithWebIdentityResponse>",
                         index / 2
                     )
                 } else {
                     assert!(request.contains("Action=GetCallerIdentity"));
-                    assert!(request.contains(&format!("ASIASYNTHETIC{}", index / 2)));
-                    "<GetCallerIdentityResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><GetCallerIdentityResult><Arn>arn:aws:sts::123456789012:assumed-role/reader/prokrust-runtime</Arn><UserId>AROA:prokrust-runtime</UserId><Account>123456789012</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>synthetic</RequestId></ResponseMetadata></GetCallerIdentityResponse>".to_owned()
+                    assert!(request.contains(&format!("ASIASYNTHETIC{role}{}", index / 2)));
+                    format!(
+                        "<GetCallerIdentityResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><GetCallerIdentityResult><Arn>arn:aws:sts::123456789012:assumed-role/{role}/prokrust-runtime</Arn><UserId>AROA:prokrust-runtime</UserId><Account>123456789012</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>synthetic</RequestId></ResponseMetadata></GetCallerIdentityResponse>"
+                    )
                 };
                 write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
             }
         });
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "aws_identity_provider::tests::irsa_refresh_rereads_rotated_token_and_object_store_shares_verification", "--nocapture"])
-            .env_clear().env(CHILD,"1")
-            .env("AWS_ROLE_ARN",ROLE).env("AWS_WEB_IDENTITY_TOKEN_FILE",&token_path)
-            .env("PROKRUST_SYNTHETIC_STS_ENDPOINT",endpoint)
-            .output().unwrap();
-        // Synthetic fixture output contains no customer tokens or credentials.
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        server.join().unwrap();
-        std::fs::remove_dir_all(directory).unwrap();
+        (endpoint, server)
     }
 }

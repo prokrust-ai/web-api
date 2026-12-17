@@ -27,7 +27,8 @@ use tokio::sync::OwnedSemaphorePermit;
 
 use crate::{
     kubernetes::{
-        Kind, Kubernetes, api, check_uid, kube_error, require_nonempty, validate_identity,
+        Kind, Kubernetes, Workspace, api, check_uid, kube_error, require_nonempty,
+        validate_identity,
     },
     proto::prokrust::api::v1alpha1::*,
 };
@@ -222,6 +223,8 @@ fn credentials(secret: &Secret, name: &str) -> Result<String, ConnectError> {
 }
 
 async fn authorize_storage(
+    state: &Kubernetes,
+    retained: Option<&Workspace>,
     client: Client,
     namespace: &str,
     store: &DynamicObject,
@@ -253,7 +256,8 @@ async fn authorize_storage(
     }
     let spec = &store.data["spec"]["storage"]["s3"];
     if spec.pointer("/auth/type").and_then(Value::as_str) == Some("WorkloadIdentity") {
-        return authorize_workload_identity_storage(client, namespace, store).await;
+        return authorize_workload_identity_storage(state, retained, client, namespace, store)
+            .await;
     }
     if spec.pointer("/auth/type").and_then(Value::as_str) != Some("Secret")
         || spec
@@ -338,10 +342,14 @@ struct ArtifactHostIdentity {
     account: String,
     provider: String,
     role: String,
+    workspace_irsa: bool,
 }
 
 impl ArtifactHostIdentity {
-    fn configured(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConnectError> {
+    fn configured(
+        spec: &Value,
+        get: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, ConnectError> {
         let required = |key| {
             get(key).filter(|s| !s.is_empty()).ok_or_else(|| {
                 err(
@@ -350,17 +358,29 @@ impl ArtifactHostIdentity {
                 )
             })
         };
-        if required("RP_ARTIFACT_AUTH_MODE")? != "workload-identity" {
-            return Err(err(
-                ErrorCode::FailedPrecondition,
-                "API artifact authentication mode is incompatible with this store",
-            ));
-        }
+        let mode = required("RP_ARTIFACT_AUTH_MODE")?;
+        let (provider, role) = match mode.as_str() {
+            "workspace-irsa" => (
+                "irsa".into(),
+                text(spec, "/auth/workloadIdentity/roleArn")?.to_owned(),
+            ),
+            "workload-identity" => (
+                required("RP_ARTIFACT_AWS_IDENTITY_PROVIDER")?,
+                required("RP_ARTIFACT_AWS_ROLE_ARN")?,
+            ),
+            _ => {
+                return Err(err(
+                    ErrorCode::FailedPrecondition,
+                    "API artifact authentication mode is incompatible with this store",
+                ));
+            }
+        };
         let value = Self {
             namespace: required("PROKRUST_WEB_API_SERVICE_ACCOUNT_NAMESPACE")?,
             account: required("PROKRUST_WEB_API_SERVICE_ACCOUNT_NAME")?,
-            provider: required("RP_ARTIFACT_AWS_IDENTITY_PROVIDER")?,
-            role: required("RP_ARTIFACT_AWS_ROLE_ARN")?,
+            provider,
+            role,
+            workspace_irsa: mode == "workspace-irsa",
         };
         validate_identity(&value.namespace, &value.account)?;
         if !matches!(value.provider.as_str(), "irsa" | "eks-pod-identity") {
@@ -435,33 +455,127 @@ impl ArtifactHostIdentity {
         }
         Ok(())
     }
+
+    /// The installer controls the namespace label independently of workspace
+    /// resources. A copied policy and store must not redirect this System.
+    fn verify_assignment(
+        &self,
+        live: &Workspace,
+        retained: Option<&Workspace>,
+        spec: &Value,
+    ) -> Result<(), ConnectError> {
+        use prokrust_api::EnrollmentPhase;
+        use sha2::{Digest, Sha256};
+        let expected = hex::encode(Sha256::digest(
+            [
+                &self.namespace,
+                live.name.as_str(),
+                &self.role,
+                text(spec, "/region")?,
+                text(spec, "/bucket")?,
+                text(spec, "/prefix")?,
+            ]
+            .join("\n"),
+        ));
+        let active = live.phase == EnrollmentPhase::Ready
+            || (retained.is_some() && live.phase == EnrollmentPhase::Draining);
+        if !active
+            || retained.is_some_and(|previous| {
+                previous.uid != live.uid
+                    || previous.name != live.name
+                    || previous.installation_uid != live.installation_uid
+            })
+            || live.artifact_irsa.as_deref() != Some(&expected[..52])
+        {
+            return Err(err(
+                ErrorCode::PermissionDenied,
+                "Workspace does not authorize this artifact role and root",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn authorize(
+        &self,
+        state: &Kubernetes,
+        retained: Option<&Workspace>,
+        client: Client,
+        namespace: &str,
+        store: &DynamicObject,
+    ) -> Result<(), ConnectError> {
+        let policy = api(client.clone(), namespace, Kind::ProkrustPolicy)
+            .get("default")
+            .await
+            .map_err(kube_error)?;
+        ready(&policy)?;
+        if policy.metadata.namespace.as_deref() != Some(namespace)
+            || policy.metadata.name.as_deref() != Some("default")
+            || policy.metadata.deletion_timestamp.is_some()
+            || store.metadata.deletion_timestamp.is_some()
+        {
+            return Err(err(
+                ErrorCode::PermissionDenied,
+                "Artifact policy or store is no longer current",
+            ));
+        }
+        self.admitted(&policy.data, store, namespace)?;
+        // Only the API's own fixed identity is available through the broker.
+        // Workspace owners, policies and stores are always fetched as the caller.
+        let host_client = if self.workspace_irsa {
+            if self.namespace != state.broker_config.default_namespace
+                || self.account != "prokrust-web-api"
+            {
+                return Err(err(
+                    ErrorCode::FailedPrecondition,
+                    "Invalid System API service account",
+                ));
+            }
+            crate::kubernetes::client_from_config(state.broker_config.clone())
+                .map_err(kube_error)?
+        } else {
+            client
+        };
+        let account = Api::<ServiceAccount>::namespaced(host_client, &self.namespace)
+            .get(&self.account)
+            .await
+            .map_err(kube_error)?;
+        if account.metadata.uid.as_deref().is_none_or(str::is_empty)
+            || account.metadata.name.as_deref() != Some(&self.account)
+            || account.metadata.namespace.as_deref() != Some(&self.namespace)
+            || account.metadata.deletion_timestamp.is_some()
+        {
+            return Err(corrupt());
+        }
+        let spec = &store.data["spec"]["storage"]["s3"];
+        if !self.workspace_irsa {
+            return crate::artifact_identity::validate_s3_identity_account(spec, &account);
+        }
+        if !crate::artifact_identity::identity_annotations(&account).is_empty() {
+            return Err(err(
+                ErrorCode::FailedPrecondition,
+                "Workspace IRSA requires the unbound System API service account",
+            ));
+        }
+        let live = Workspace::get(state, namespace, retained.is_none()).await?;
+        self.verify_assignment(&live, retained, spec)
+    }
 }
 
 async fn authorize_workload_identity_storage(
+    state: &Kubernetes,
+    retained: Option<&Workspace>,
     client: Client,
     namespace: &str,
     store: &DynamicObject,
 ) -> Result<(Arc<dyn ObjectStore>, StorageRoot), ConnectError> {
     use prokrust_s3::aws_identity::{
-        AwsIdentityProvider, AwsRoleArn, workload_identity_object_store_credentials,
+        AwsIdentityProvider, AwsRoleArn, system_irsa_read_only_object_store_credentials,
+        workload_identity_object_store_credentials,
     };
-    let host = ArtifactHostIdentity::configured(|k| std::env::var(k).ok())?;
-    let policy = api(client.clone(), namespace, Kind::ProkrustPolicy)
-        .get("default")
-        .await
-        .map_err(kube_error)?;
-    ready(&policy)?;
-    host.admitted(&policy.data, store, namespace)?;
-    // A caller must be able to inspect the exact host binding; no privileged Kubernetes fallback.
-    let account = Api::<ServiceAccount>::namespaced(client, &host.namespace)
-        .get(&host.account)
-        .await
-        .map_err(kube_error)?;
-    if account.metadata.uid.as_deref().is_none_or(str::is_empty) {
-        return Err(corrupt());
-    }
     let spec = &store.data["spec"]["storage"]["s3"];
-    crate::artifact_identity::validate_s3_identity_account(spec, &account)?;
+    let host = ArtifactHostIdentity::configured(spec, |k| std::env::var(k).ok())?;
+    host.authorize(state, retained, client, namespace, store)
+        .await?;
     let region = text(spec, "/region")?;
     let role = AwsRoleArn::parse(&host.role).map_err(|_| corrupt())?;
     role.validate_s3_endpoint(region, spec["endpoint"].as_str())
@@ -491,10 +605,7 @@ async fn authorize_workload_identity_storage(
         .unwrap_or_else(|| format!("https://s3.dualstack.{region}.{suffix}"));
     let root = StorageRoot::s3(&origin, text(spec, "/bucket")?, text(spec, "/prefix")?)?;
     let force = spec["forcePathStyle"].as_bool().ok_or_else(corrupt)?;
-    let wire_origin = spec["endpoint"]
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("https://s3.dualstack.{region}.{suffix}"));
+    let wire_origin = origin;
     let endpoint = if force {
         wire_origin
     } else {
@@ -504,14 +615,30 @@ async fn authorize_workload_identity_storage(
             wire_origin.strip_prefix("https://").ok_or_else(corrupt)?
         )
     };
-    let provider = AwsIdentityProvider::parse(&host.provider).map_err(|_| corrupt())?;
-    let credentials = workload_identity_object_store_credentials(provider, &host.role, region)
-        .map_err(|_| {
-            err(
-                ErrorCode::FailedPrecondition,
-                "API AWS identity injection is unavailable or incompatible",
-            )
-        })?;
+    let credentials = if host.workspace_irsa {
+        if root.prefix.is_empty()
+            || root.bucket != text(spec, "/bucket")?
+            || text(spec, "/prefix")?.starts_with('/')
+            || text(spec, "/prefix")?.ends_with("//")
+        {
+            return Err(corrupt());
+        }
+        system_irsa_read_only_object_store_credentials(
+            &host.role,
+            region,
+            &root.bucket,
+            &root.prefix,
+        )
+    } else {
+        let provider = AwsIdentityProvider::parse(&host.provider).map_err(|_| corrupt())?;
+        workload_identity_object_store_credentials(provider, &host.role, region)
+    }
+    .map_err(|_| {
+        err(
+            ErrorCode::FailedPrecondition,
+            "API AWS identity injection is unavailable or incompatible",
+        )
+    })?;
     let store = AmazonS3Builder::new()
         .with_bucket_name(&root.bucket)
         .with_region(region)
@@ -539,7 +666,12 @@ async fn authorize_workload_identity_storage(
 }
 
 impl Reader {
-    async fn authorize(client: Client, namespace: &str) -> Result<Self, ConnectError> {
+    async fn authorize(
+        state: &Kubernetes,
+        client: Client,
+        namespace: &str,
+        retained: Option<&Workspace>,
+    ) -> Result<Self, ConnectError> {
         let store = api(client.clone(), namespace, Kind::ArtifactStore)
             .get("default")
             .await
@@ -553,7 +685,7 @@ impl Reader {
         if store_identity.namespace != namespace || store_identity.name != "default" {
             return Err(corrupt());
         }
-        let (store, root) = authorize_storage(client, namespace, &store).await?;
+        let (store, root) = authorize_storage(state, retained, client, namespace, &store).await?;
         if root.prefix.is_empty() {
             return Err(corrupt());
         }
@@ -656,13 +788,15 @@ impl Reader {
 
 /// Read only the platform publication at the exact profile-owned key and store UID.
 pub(crate) async fn read_profile_artifact(
+    state: &Kubernetes,
     caller: Client,
-    namespace: &str,
+    workspace: &Workspace,
     uid: &str,
     file: &str,
     reference: &prokrust_connector_proto::prokrust::connector::v1::ArtifactRef,
 ) -> Result<Bytes, ConnectError> {
-    let reader = Reader::authorize(caller, namespace).await?;
+    let namespace = workspace.name.as_str();
+    let reader = Reader::authorize(state, caller, namespace, Some(workspace)).await?;
     let store = reference.store.as_option().ok_or_else(corrupt)?;
     let expected_key = format!("{}profiles/{uid}/{file}", reader.root.prefix);
     if store.api_version != prokrust_api::PLATFORM_API_VERSION
@@ -874,6 +1008,7 @@ async fn owner_result(
 static SOURCE_RECEIPT_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 #[cfg(test)]
 async fn snapshot_source_receipt(
+    state: &Kubernetes,
     client: Client,
     namespace: &str,
     name: &str,
@@ -886,7 +1021,7 @@ async fn snapshot_source_receipt(
         )
     })?;
     let owner = owner(client.clone(), Kind::TableSnapshot, namespace, name, uid).await?;
-    let dataset = Dataset::load(client, Kind::TableSnapshot, namespace, name, uid).await?;
+    let dataset = Dataset::load(state, client, Kind::TableSnapshot, namespace, name, uid).await?;
     let source = reference(&owner.data, "/status/sourceResolution/resolution")?;
     if source.media_type != "application/vnd.prokrust.source-resolution.v1+json"
         || reference(&dataset.manifest.contract.0, "/sourceResolution")? != source
@@ -988,6 +1123,7 @@ struct Dataset {
 }
 impl Dataset {
     async fn load(
+        state: &Kubernetes,
         client: Client,
         kind: Kind,
         namespace: &str,
@@ -995,7 +1131,7 @@ impl Dataset {
         uid: &str,
     ) -> Result<Self, ConnectError> {
         let owner = owner(client.clone(), kind, namespace, name, uid).await?;
-        let reader = Reader::authorize(client, namespace).await?;
+        let reader = Reader::authorize(state, client, namespace, None).await?;
         let (owner_kind, field, manifest_kind, version_path, version) = match kind {
             Kind::TableSnapshot => (
                 "TableSnapshot",
@@ -1214,6 +1350,7 @@ impl Kubernetes {
             .map_err(|_| oversized())?;
         tokio::time::timeout(Duration::from_secs(30), async {
             let dataset = Dataset::load(
+                self,
                 client,
                 Kind::TableSnapshot,
                 &req.namespace,
@@ -1289,7 +1426,7 @@ impl Kubernetes {
                         "Snapshot has no current failed conversion report",
                     ));
                 }
-                let reader = Reader::authorize(client.clone(), &req.namespace).await?;
+                let reader = Reader::authorize(self, client.clone(), &req.namespace, None).await?;
                 let index_ref = reference(&owner.data, "/status/failure/details")?;
                 if index_ref.media_type != CONVERSION_FAILURE_INDEX_MEDIA_TYPE {
                     return Err(err(
@@ -1323,6 +1460,7 @@ impl Kubernetes {
                 )
             } else {
                 let dataset = Dataset::load(
+                    self,
                     client.clone(),
                     Kind::TableSnapshot,
                     &req.namespace,
@@ -1467,7 +1605,8 @@ impl Kubernetes {
         if req.page_size > 100 {
             return Err(err(ErrorCode::InvalidArgument, "page_size must be 0..100"));
         }
-        let dataset = Dataset::load(client, kind, &req.namespace, &req.name, &req.uid).await?;
+        let dataset =
+            Dataset::load(self, client, kind, &req.namespace, &req.name, &req.uid).await?;
         let start = req.offset as usize;
         if start > dataset.manifest.objects.len() {
             return Err(err(
@@ -1508,7 +1647,8 @@ impl Kubernetes {
                 "row_limit must be 0..100; max_bytes must be 0..1048576",
             ));
         }
-        let dataset = Dataset::load(client, kind, &req.namespace, &req.name, &req.uid).await?;
+        let dataset =
+            Dataset::load(self, client, kind, &req.namespace, &req.name, &req.uid).await?;
         let object = dataset.selected(&req.manifest_digest, req.file_index)?;
         let descriptor = file(object, req.file_index as usize);
         let row_count = object.row_count;
@@ -1579,7 +1719,8 @@ impl Kubernetes {
         req: DownloadArtifactFileRequest,
     ) -> Result<ServiceStream<DownloadArtifactFileResponse>, ConnectError> {
         let permit = self.artifact_permit()?;
-        let dataset = Dataset::load(client, kind, &req.namespace, &req.name, &req.uid).await?;
+        let dataset =
+            Dataset::load(self, client, kind, &req.namespace, &req.name, &req.uid).await?;
         let object = dataset.selected(&req.manifest_digest, req.file_index)?;
         let descriptor = file(object, req.file_index as usize);
         let bytes = dataset
@@ -1608,7 +1749,7 @@ impl Kubernetes {
         } else {
             Some(resource)
         };
-        let reader = Reader::authorize(client, &req.namespace).await?;
+        let reader = Reader::authorize(self, client, &req.namespace, None).await?;
         let Some(run) = run else {
             let model = model.as_ref().ok_or_else(corrupt)?;
             let (manifest_ref, manifest, input) = retained_model(&reader, model).await?;
@@ -2602,6 +2743,7 @@ mod tests {
         requests: Mutex<Vec<String>>,
         deny_secret: Mutex<bool>,
         deny_run: Mutex<bool>,
+        deny_policy: Mutex<bool>,
         versioned: Mutex<bool>,
         change_marker_on_range: Mutex<bool>,
         marker_changed: Mutex<bool>,
@@ -2933,8 +3075,19 @@ mod tests {
             };
         }
 
-        let denied = headers.get("authorization").and_then(|v| v.to_str().ok())
-            != Some("Bearer caller")
+        let token = if matches!(
+            path,
+            "/api/v1/namespaces/system"
+                | "/api/v1/namespaces/team-a"
+                | "/api/v1/namespaces/team-b"
+                | "/api/v1/namespaces/system/serviceaccounts/prokrust-web-api"
+        ) {
+            "Bearer broker"
+        } else {
+            "Bearer caller"
+        };
+        let denied = headers.get("authorization").and_then(|v| v.to_str().ok()) != Some(token)
+            || (path.contains("/prokrustpolicies/") && *mock.deny_policy.lock().unwrap())
             || (path.contains("/secrets/") && *mock.deny_secret.lock().unwrap())
             || (path.contains("/trainingruns/") && *mock.deny_run.lock().unwrap());
         if denied {
@@ -3090,18 +3243,235 @@ mod tests {
         }
     }
 
+    async fn irsa_harness() -> Harness {
+        let mut h = harness().await;
+        h.state.broker_config.default_namespace = "system".into();
+        h.state.broker_config.headers[0].1 = "Bearer broker".parse().unwrap();
+        let mut kube = h.mock.kube.lock().unwrap();
+        kube.insert(
+            "/api/v1/namespaces/system".into(),
+            json!({
+                "apiVersion":"v1","kind":"Namespace","metadata":{"name":"system","uid":"system-uid"}
+            }),
+        );
+        kube.insert(
+            "/api/v1/namespaces/system/serviceaccounts/prokrust-web-api".into(),
+            json!({
+                "apiVersion":"v1","kind":"ServiceAccount",
+                "metadata":{"namespace":"system","name":"prokrust-web-api","uid":"api-uid"}
+            }),
+        );
+        // Fixed vectors exercise the exact Helm label wire format independently.
+        for (name, label) in [
+            (
+                "team-a",
+                "0d2e702343b1d9e8ad8f4f22675b1261bbda13b75a3fbff20518",
+            ),
+            (
+                "team-b",
+                "1549976151f61275532fb719c226fb542faac5c33bdd461d2e37",
+            ),
+        ] {
+            let uid = format!("{name}-uid");
+            kube.insert(format!("/api/v1/namespaces/{name}"), json!({
+                "apiVersion":"v1","kind":"Namespace","metadata":{"name":name,"uid":uid,
+                    "labels":{"prokrust.ai/installation":"system","prokrust.ai/artifact-irsa":label},
+                    "annotations":{"prokrust.ai/enrollment-phase":"Ready","prokrust.ai/enrollment-uid":uid,
+                        "prokrust.ai/enrollment-installation":"system"}}
+            }));
+            let role = format!("arn:aws:iam::123456789012:role/{name}");
+            let bucket = format!("{name}-artifacts");
+            let prefix = format!("{name}/");
+            let mut store = resource(
+                "ArtifactStore",
+                "default",
+                &format!("store-{name}"),
+                json!({
+                    "publication":"ManifestLast","retentionPolicy":"Retain",
+                    "storage":{"backend":"S3","s3":{
+                        "bucket":bucket,"prefix":prefix,"region":"us-east-1","forcePathStyle":false,
+                        "tls":{"verify":true},"serviceAccountName":"probe",
+                        "auth":{"type":"WorkloadIdentity","workloadIdentity":{"provider":"IRSA","roleArn":role}}
+                    }}
+                }),
+            );
+            let mut policy = resource(
+                "ProkrustPolicy",
+                "default",
+                &format!("policy-{name}"),
+                json!({
+                    "authorization":{"connections":{"rules":[{
+                        "purpose":"Artifact","connectionName":"default","bucket":bucket,
+                        "allowedPrefixes":[prefix],"forcePathStyle":false,
+                        "endpoint":{"origin":"https://s3.dualstack.us-east-1.amazonaws.com"},
+                        "auth":{"workloadIdentityBindings":[{"provider":"IRSA","roleArn":role,
+                            "namespace":"system","serviceAccount":"prokrust-web-api"}]}
+                    }]}}
+                }),
+            );
+            for (plural, value) in [
+                ("artifactstores", &mut store),
+                ("prokrustpolicies", &mut policy),
+            ] {
+                value["metadata"]["namespace"] = json!(name);
+                kube.insert(
+                    format!(
+                        "/apis/platform.prokrust.ai/v1beta1/namespaces/{name}/{plural}/default"
+                    ),
+                    value.clone(),
+                );
+            }
+        }
+        drop(kube);
+        h
+    }
+
+    async fn irsa_target(
+        h: &Harness,
+        namespace: &str,
+        retained: Option<&Workspace>,
+    ) -> Result<String, ConnectError> {
+        let store = api(h.client.clone(), namespace, Kind::ArtifactStore)
+            .get("default")
+            .await
+            .map_err(kube_error)?;
+        ready(&store)?;
+        let host = ArtifactHostIdentity::configured(&store.data["spec"]["storage"]["s3"], |key| {
+            Some(
+                match key {
+                    "RP_ARTIFACT_AUTH_MODE" => "workspace-irsa",
+                    "PROKRUST_WEB_API_SERVICE_ACCOUNT_NAMESPACE" => "system",
+                    "PROKRUST_WEB_API_SERVICE_ACCOUNT_NAME" => "prokrust-web-api",
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        })?;
+        host.authorize(&h.state, retained, h.client.clone(), namespace, &store)
+            .await?;
+        Ok(host.role)
+    }
+
+    #[tokio::test]
+    async fn workspace_irsa_binds_each_role_and_rejects_copied_store_and_policy() {
+        let h = irsa_harness().await;
+        let (a, b) = tokio::join!(
+            irsa_target(&h, "team-a", None),
+            irsa_target(&h, "team-b", None)
+        );
+        assert_eq!(a.unwrap(), "arn:aws:iam::123456789012:role/team-a");
+        assert_eq!(b.unwrap(), "arn:aws:iam::123456789012:role/team-b");
+        {
+            let mut kube = h.mock.kube.lock().unwrap();
+            for plural in ["artifactstores", "prokrustpolicies"] {
+                let path = format!(
+                    "/apis/platform.prokrust.ai/v1beta1/namespaces/team-b/{plural}/default"
+                );
+                let spec = kube[&path]["spec"].clone();
+                kube.get_mut(&path.replace("team-b", "team-a")).unwrap()["spec"] = spec;
+            }
+        }
+        assert_eq!(
+            irsa_target(&h, "team-a", None).await.unwrap_err().code,
+            ErrorCode::PermissionDenied
+        );
+        irsa_target(&h, "team-b", None).await.unwrap();
+        assert!(
+            !h.mock
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|p| p.contains("/secrets/"))
+        );
+    }
+
+    #[tokio::test]
+    async fn workspace_irsa_rechecks_enrollment_and_retained_profile_uids() {
+        let h = irsa_harness().await;
+        let before = Workspace::get(&h.state, "team-a", true).await.unwrap();
+        let path = "/api/v1/namespaces/team-a";
+        let update = |key: &str, value: &str| {
+            *h.mock
+                .kube
+                .lock()
+                .unwrap()
+                .get_mut(path)
+                .unwrap()
+                .pointer_mut(key)
+                .unwrap() = json!(value);
+        };
+        let phase = "/metadata/annotations/prokrust.ai~1enrollment-phase";
+        update(phase, "Draining");
+        assert!(irsa_target(&h, "team-a", None).await.is_err());
+        irsa_target(&h, "team-a", Some(&before)).await.unwrap();
+        update(phase, "Released");
+        assert!(irsa_target(&h, "team-a", Some(&before)).await.is_err());
+        update(phase, "Ready");
+        update("/metadata/uid", "new-uid");
+        assert!(irsa_target(&h, "team-a", None).await.is_err());
+        update(
+            "/metadata/annotations/prokrust.ai~1enrollment-uid",
+            "new-uid",
+        );
+        assert!(irsa_target(&h, "team-a", Some(&before)).await.is_err());
+        update("/metadata/labels/prokrust.ai~1installation", "finance");
+        update(
+            "/metadata/annotations/prokrust.ai~1enrollment-installation",
+            "finance",
+        );
+        assert!(irsa_target(&h, "team-a", None).await.is_err());
+        irsa_target(&h, "team-b", None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn workspace_irsa_never_elevates_caller_permissions_or_accepts_static_host_roles() {
+        let h = irsa_harness().await;
+        *h.mock.deny_run.lock().unwrap() = true;
+        let request = GetArtifactRequest {
+            namespace: "team-a".into(),
+            name: "run".into(),
+            uid: "run-uid".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            h.state
+                .training_report(h.client.clone(), Kind::TrainingRun, request)
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::PermissionDenied
+        );
+        assert_eq!(h.mock.requests.lock().unwrap().len(), 1);
+        *h.mock.deny_policy.lock().unwrap() = true;
+        assert_eq!(
+            irsa_target(&h, "team-a", None).await.unwrap_err().code,
+            ErrorCode::PermissionDenied
+        );
+        assert_eq!(h.mock.requests.lock().unwrap().len(), 3);
+        *h.mock.deny_policy.lock().unwrap() = false;
+        let path = "/api/v1/namespaces/system/serviceaccounts/prokrust-web-api";
+        h.mock.kube.lock().unwrap().get_mut(path).unwrap()["metadata"]["annotations"] =
+            json!({"eks.amazonaws.com/role-arn":"arn:aws:iam::123456789012:role/team-a"});
+        assert_eq!(
+            irsa_target(&h, "team-a", None).await.unwrap_err().code,
+            ErrorCode::FailedPrecondition
+        );
+    }
+
     #[tokio::test]
     async fn committed_source_receipt_is_verified_through_caller_authorized_storage() {
         let h = harness().await;
         h.mock.source_bound_table();
-        let receipt = snapshot_source_receipt(h.client.clone(), "team-a", "snapshot", "owner-1")
-            .await
-            .unwrap();
+        let receipt =
+            snapshot_source_receipt(&h.state, h.client.clone(), "team-a", "snapshot", "owner-1")
+                .await
+                .unwrap();
         assert_eq!(receipt.table.uid, "table-1");
         assert_eq!(receipt.connection.uid, "connection-1");
         *h.mock.deny_secret.lock().unwrap() = true;
         assert_eq!(
-            snapshot_source_receipt(h.client.clone(), "team-a", "snapshot", "owner-1")
+            snapshot_source_receipt(&h.state, h.client.clone(), "team-a", "snapshot", "owner-1")
                 .await
                 .unwrap_err()
                 .code,
@@ -3117,7 +3487,7 @@ mod tests {
             Bytes::from_static(b"{}"),
         );
         assert_eq!(
-            snapshot_source_receipt(h.client.clone(), "team-a", "snapshot", "owner-1")
+            snapshot_source_receipt(&h.state, h.client.clone(), "team-a", "snapshot", "owner-1")
                 .await
                 .unwrap_err()
                 .code,
@@ -3128,7 +3498,7 @@ mod tests {
         h.mock.kube.lock().unwrap().get_mut(path).unwrap()["metadata"]["uid"] =
             json!("replacement");
         assert_eq!(
-            snapshot_source_receipt(h.client.clone(), "team-a", "snapshot", "owner-1")
+            snapshot_source_receipt(&h.state, h.client.clone(), "team-a", "snapshot", "owner-1")
                 .await
                 .unwrap_err()
                 .code,
@@ -3756,7 +4126,9 @@ mod tests {
             ErrorCode::DataLoss
         );
         h.mock.kube.lock().unwrap().get_mut(path).unwrap()["metadata"]["uid"] = json!("store-1");
-        let reader = Reader::authorize(h.client.clone(), "team-a").await.unwrap();
+        let reader = Reader::authorize(&h.state, h.client.clone(), "team-a", None)
+            .await
+            .unwrap();
         assert_eq!(reader.store_identity.kind, "ArtifactStore");
         assert_eq!(reader.store_identity.uid, "store-1");
         assert!(
@@ -5053,16 +5425,20 @@ mod tests {
         let path = "/apis/platform.prokrust.ai/v1beta1/namespaces/team-a/artifactstores/default";
         h.mock.kube.lock().unwrap().get_mut(path).unwrap()["spec"]["storage"]["s3"]["tls"]["verify"] =
             json!(false);
-        assert!(Reader::authorize(h.client.clone(), "team-a").await.is_ok());
+        assert!(
+            Reader::authorize(&h.state, h.client.clone(), "team-a", None)
+                .await
+                .is_ok()
+        );
         h.mock.kube.lock().unwrap().get_mut(path).unwrap()["spec"]["storage"]["s3"]["endpoint"] =
             json!("https://s3.example.test");
-        let Err(error) = Reader::authorize(h.client.clone(), "team-a").await else {
+        let Err(error) = Reader::authorize(&h.state, h.client.clone(), "team-a", None).await else {
             panic!("HTTPS verification bypassed")
         };
         assert_eq!(error.code, ErrorCode::FailedPrecondition);
         h.mock.kube.lock().unwrap().get_mut(path).unwrap()["spec"]["storage"]["s3"]["tls"] =
             json!({"verify":true,"caBundleSecretRef":{"name":"ca"}});
-        let Err(error) = Reader::authorize(h.client.clone(), "team-a").await else {
+        let Err(error) = Reader::authorize(&h.state, h.client.clone(), "team-a", None).await else {
             panic!("custom CA ignored")
         };
         assert_eq!(error.code, ErrorCode::FailedPrecondition);
@@ -5142,6 +5518,7 @@ mod workload_identity_authorization_tests {
             namespace: "system".into(),
             account: "api".into(),
             provider: "irsa".into(),
+            workspace_irsa: false,
             role: "arn:aws:iam::123456789012:role/artifacts".into(),
         }
     }
@@ -5192,7 +5569,7 @@ mod workload_identity_authorization_tests {
     }
     #[test]
     fn server_identity_requires_installer_opt_in_not_an_ambient_role() {
-        assert!(ArtifactHostIdentity::configured(|_| None).is_err());
+        assert!(ArtifactHostIdentity::configured(&Value::Null, |_| None).is_err());
         let mut values = std::collections::BTreeMap::from([
             ("RP_ARTIFACT_AUTH_MODE", "workload-identity"),
             ("PROKRUST_WEB_API_SERVICE_ACCOUNT_NAMESPACE", "system"),
@@ -5203,10 +5580,18 @@ mod workload_identity_authorization_tests {
                 "arn:aws:iam::123456789012:role/artifacts",
             ),
         ]);
-        assert!(ArtifactHostIdentity::configured(|k| values.get(k).map(|v| v.to_string())).is_ok());
+        assert!(
+            ArtifactHostIdentity::configured(&Value::Null, |k| values
+                .get(k)
+                .map(|v| v.to_string()))
+            .is_ok()
+        );
         values.insert("RP_ARTIFACT_AUTH_MODE", "mounted-secret");
         assert!(
-            ArtifactHostIdentity::configured(|k| values.get(k).map(|v| v.to_string())).is_err()
+            ArtifactHostIdentity::configured(&Value::Null, |k| values
+                .get(k)
+                .map(|v| v.to_string()))
+            .is_err()
         );
     }
 }
@@ -5232,12 +5617,13 @@ mod snapshot_profile_tests {
 
 /// Read only a controller-published artifact in this capture's immutable prefix.
 pub(crate) async fn performance_bytes(
+    state: &Kubernetes,
     client: Client,
     namespace: &str,
     capture_uid: &str,
     reference: &prokrust_api::ArtifactReference,
 ) -> Result<Vec<u8>, ConnectError> {
-    let reader = Reader::authorize(client, namespace).await?;
+    let reader = Reader::authorize(state, client, namespace, None).await?;
     let prefix = reader.workspace_uri(&format!("performance/{capture_uid}/"));
     if !reference.uri.starts_with(&prefix) {
         return Err(corrupt());

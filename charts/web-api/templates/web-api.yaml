@@ -23,6 +23,13 @@
 {{- end }}
 {{- $placement := include "web-api.workloadPlacement" . -}}
 {{- $awsIdentity := .Values.webApi.artifactWorkloadIdentity -}}
+{{- $workspaceIRSA := .Values.webApi.workspaceIRSA -}}
+{{- if not (kindIs "bool" $workspaceIRSA) -}}{{ fail "webApi.workspaceIRSA must be boolean" }}{{- end -}}
+{{- if and $workspaceIRSA (or $awsIdentity .Values.webApi.artifactFederation) -}}
+{{- fail "webApi.workspaceIRSA cannot be combined with artifactWorkloadIdentity or artifactFederation" -}}
+{{- end -}}
+{{- $usesAWS := or $workspaceIRSA $awsIdentity -}}
+{{- $podIdentity := and $awsIdentity (eq $awsIdentity.provider "EKSPodIdentity") -}}
 {{- if $awsIdentity -}}
 {{- if not (has $awsIdentity.provider (list "IRSA" "EKSPodIdentity")) -}}{{ fail "webApi.artifactWorkloadIdentity.provider must select IRSA or EKSPodIdentity" }}{{- end -}}
 {{- if not (regexMatch "^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$" $awsIdentity.roleArn) -}}{{ fail "webApi.artifactWorkloadIdentity requires an exact IAM role ARN" }}{{- end -}}
@@ -48,6 +55,32 @@ metadata:
 imagePullSecrets:
   {{- toYaml .Values.global.imagePullSecrets | nindent 2 }}
 automountServiceAccountToken: true
+{{- if $workspaceIRSA }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prokrust-web-api-identity
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "web-api.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    resourceNames: [prokrust-web-api]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prokrust-web-api-identity
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "web-api.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: prokrust-web-api-identity}
+subjects:
+  - {kind: ServiceAccount, name: prokrust-web-api, namespace: {{ .Release.Namespace }}}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -77,9 +110,9 @@ spec:
         app.kubernetes.io/name: prokrust-web-api
         app.kubernetes.io/component: api
         app.kubernetes.io/part-of: prokrust
-        {{- if $awsIdentity }}
+        {{- if $usesAWS }}
         prokrust.ai/aws-auth: 'true'
-        {{- if eq $awsIdentity.provider "EKSPodIdentity" }}
+        {{- if $podIdentity }}
         prokrust.ai/aws-pod-identity: 'true'
         {{- end }}
         {{- end }}
@@ -130,17 +163,24 @@ spec:
             {{- end }}
             - name: PROKRUST_SYSTEM_NAMESPACE
               value: {{ .Release.Namespace | quote }}
-            {{- if $awsIdentity }}
+            {{- if $usesAWS }}
             - name: PROKRUST_WEB_API_SERVICE_ACCOUNT_NAMESPACE
               valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
             - name: PROKRUST_WEB_API_SERVICE_ACCOUNT_NAME
               valueFrom: {fieldRef: {fieldPath: spec.serviceAccountName}}
+            {{- if $workspaceIRSA }}
+            - name: RP_ARTIFACT_AUTH_MODE
+              value: workspace-irsa
+            - name: RP_ARTIFACT_WEB_IDENTITY_TOKEN_FILE
+              value: /var/run/prokrust/aws/token
+            {{- else }}
             - name: RP_ARTIFACT_AUTH_MODE
               value: workload-identity
             - name: RP_ARTIFACT_AWS_IDENTITY_PROVIDER
               value: {{ ternary "irsa" "eks-pod-identity" (eq $awsIdentity.provider "IRSA") | quote }}
             - name: RP_ARTIFACT_AWS_ROLE_ARN
               value: {{ $awsIdentity.roleArn | quote }}
+            {{- end }}
             {{- end }}
             {{- if .Values.webApi.artifactFederation }}
             - name: RP_ARTIFACT_GOOGLE_APPLICATION_CREDENTIALS_FILE
@@ -158,6 +198,9 @@ spec:
             {{- if $oidc.enabled }}
             - {name: oidc-config, mountPath: /etc/prokrust, readOnly: true}
             - {name: oidc-secrets, mountPath: /var/run/prokrust/browser, readOnly: true}
+            {{- end }}
+            {{- if $workspaceIRSA }}
+            - {name: artifact-aws-token, mountPath: /var/run/prokrust/aws, readOnly: true}
             {{- end }}
             {{- if .Values.webApi.artifactFederation }}
             - {name: artifact-gcp-auth, mountPath: /var/run/prokrust/gcp, readOnly: true}
@@ -222,6 +265,16 @@ spec:
                       path: {{ printf "%s/client-secret" $id | quote }}
               {{- end }}
               {{- end }}
+        {{- end }}
+        {{- if $workspaceIRSA }}
+        - name: artifact-aws-token
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: sts.amazonaws.com
+                  expirationSeconds: 3600
         {{- end }}
         {{- if .Values.webApi.artifactFederation }}
         - name: artifact-gcp-auth
@@ -332,7 +385,7 @@ spec:
 {{- end }}
 
 {{- $aws := .Values.global.networkPolicy.awsAuth | default dict -}}
-{{- if and .Values.webApi.enabled $awsIdentity $aws.enabled }}
+{{- if and .Values.webApi.enabled $usesAWS $aws.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -364,7 +417,7 @@ spec:
     - to: [{ipBlock: {cidr: {{ . | quote }}}}]
       ports: [{protocol: TCP, port: 443}]
     {{- end }}
-    {{- if and $aws.podIdentityAgentEnabled (eq $awsIdentity.provider "EKSPodIdentity") }}
+    {{- if and $aws.podIdentityAgentEnabled $podIdentity }}
     - to:
       - ipBlock: {cidr: "169.254.170.23/32"}
       - ipBlock: {cidr: "fd00:ec2::23/128"}
