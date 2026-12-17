@@ -14,6 +14,7 @@ use k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use kube::{Api, Client, core::DynamicObject};
 use object_store::{ObjectStore, ObjectStoreExt, aws::AmazonS3Builder, path::Path};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use prokrust_api::{ArtifactStorage, ArtifactStoreSpec, S3AuthType, S3WorkloadIdentityProvider};
 use prokrust_artifact_storage::{S3Uri, StoreBackend, StoreConfig, gcs_client};
 use prokrust_contracts::{
     ArtifactReference, ManifestEnvelope, ManifestKind, ManifestObject, PhysicalField,
@@ -222,6 +223,24 @@ fn credentials(secret: &Secret, name: &str) -> Result<String, ConnectError> {
     Ok(value.to_owned())
 }
 
+/// A workspace IRSA installation must never dispatch a mismatched store to
+/// ADC, a credential Secret or the EKS Pod Identity agent.
+fn checked_storage(spec: &Value, mode: Option<&str>) -> Result<ArtifactStorage, ConnectError> {
+    let config: ArtifactStoreSpec = serde_json::from_value(spec.clone()).map_err(|_| corrupt())?;
+    if mode == Some("workspace-irsa")
+        && !matches!(&config.storage, ArtifactStorage::S3 { s3 }
+            if s3.auth.type_ == S3AuthType::WorkloadIdentity
+                && s3.auth.secret_ref.is_none()
+                && s3.auth.workload_identity.as_ref().is_some_and(|w| w.provider == S3WorkloadIdentityProvider::Irsa))
+    {
+        return Err(err(
+            ErrorCode::FailedPrecondition,
+            "Workspace IRSA requires an S3 store with IRSA authentication",
+        ));
+    }
+    Ok(config.storage)
+}
+
 async fn authorize_storage(
     state: &Kubernetes,
     retained: Option<&Workspace>,
@@ -229,11 +248,8 @@ async fn authorize_storage(
     namespace: &str,
     store: &DynamicObject,
 ) -> Result<(Arc<dyn ObjectStore>, StorageRoot), ConnectError> {
-    use prokrust_api::{ArtifactStorage, ArtifactStoreSpec};
-
-    let config: ArtifactStoreSpec =
-        serde_json::from_value(store.data["spec"].clone()).map_err(|_| corrupt())?;
-    match config.storage {
+    let mode = std::env::var("RP_ARTIFACT_AUTH_MODE").ok();
+    match checked_storage(&store.data["spec"], mode.as_deref())? {
         ArtifactStorage::Gcs { gcs } => {
             let root = StorageRoot::gcs(&gcs.bucket, &gcs.prefix)?;
             let config = StoreConfig {
@@ -419,35 +435,33 @@ impl ArtifactHostIdentity {
         }
         let name = store.metadata.name.as_deref().ok_or_else(corrupt)?;
         let endpoint = crate::artifact_identity::s3_identity_endpoint(spec)?;
-        let admitted = policy
+        let mut rules = policy
             .pointer("/spec/authorization/connections/rules")
             .and_then(Value::as_array)
-            .is_some_and(|rules| {
-                rules.iter().any(|r| {
-                    r["connectionName"] == name
-                        && r["purpose"] == "Artifact"
-                        && r["bucket"] == spec["bucket"]
-                        && r["forcePathStyle"] == spec["forcePathStyle"]
-                        && r.pointer("/endpoint/origin").and_then(Value::as_str)
-                            == Some(endpoint.as_str())
-                        && crate::artifact_identity::prefix_allowed(
-                            spec["prefix"].as_str().unwrap_or(""),
-                            &r["allowedPrefixes"],
-                        )
-                        && r.pointer("/auth/workloadIdentityBindings")
-                            .and_then(Value::as_array)
-                            .is_some_and(|bindings| {
-                                bindings.iter().any(|b| {
-                                    b["serviceAccount"] == self.account
-                                        && b["provider"] == provider
-                                        && b["roleArn"] == self.role
-                                        && b["namespace"].as_str().unwrap_or(namespace)
-                                            == self.namespace
-                                })
-                            })
-                })
-            });
-        if !admitted {
+            .into_iter()
+            .flatten()
+            .filter(|rule| rule["connectionName"] == name && rule["purpose"] == "Artifact");
+        let admitted = rules.next().is_some_and(|r| {
+            r["bucket"] == spec["bucket"]
+                && r["forcePathStyle"] == spec["forcePathStyle"]
+                && r.pointer("/endpoint/origin").and_then(Value::as_str) == Some(endpoint.as_str())
+                && crate::artifact_identity::prefix_allowed(
+                    spec["prefix"].as_str().unwrap_or(""),
+                    &r["allowedPrefixes"],
+                )
+                && r.pointer("/auth/workloadIdentityBindings")
+                    .and_then(Value::as_array)
+                    .is_some_and(|bindings| {
+                        let mut host = bindings.iter().filter(|b| {
+                            b["serviceAccount"] == self.account
+                                && b["namespace"].as_str().unwrap_or(namespace) == self.namespace
+                        });
+                        host.next()
+                            .is_some_and(|b| b["provider"] == provider && b["roleArn"] == self.role)
+                            && host.next().is_none()
+                    })
+        });
+        if !admitted || rules.next().is_some() {
             return Err(err(
                 ErrorCode::PermissionDenied,
                 "Policy does not authorize the API host identity for this artifact root",
@@ -465,18 +479,18 @@ impl ArtifactHostIdentity {
         spec: &Value,
     ) -> Result<(), ConnectError> {
         use prokrust_api::EnrollmentPhase;
-        use sha2::{Digest, Sha256};
-        let expected = hex::encode(Sha256::digest(
-            [
-                &self.namespace,
-                live.name.as_str(),
-                &self.role,
-                text(spec, "/region")?,
-                text(spec, "/bucket")?,
-                text(spec, "/prefix")?,
-            ]
-            .join("\n"),
-        ));
+        let fields = [
+            self.namespace.as_str(),
+            live.name.as_str(),
+            self.role.as_str(),
+            text(spec, "/region")?,
+            text(spec, "/bucket")?,
+            text(spec, "/prefix")?,
+        ];
+        if fields.iter().any(|field| field.contains(['\r', '\n'])) {
+            return Err(corrupt());
+        }
+        let expected = prokrust_connector_proto::sha256_hex(fields.join("\n").as_bytes());
         let active = live.phase == EnrollmentPhase::Ready
             || (retained.is_some() && live.phase == EnrollmentPhase::Draining);
         if !active
@@ -5528,6 +5542,58 @@ mod workload_identity_authorization_tests {
     fn policy() -> Value {
         json!({"spec":{"authorization":{"connections":{"rules":[{"connectionName":"default","purpose":"Artifact","bucket":"artifacts","allowedPrefixes":["tenant/"],"forcePathStyle":false,"endpoint":{"origin":"https://s3.dualstack.us-east-1.amazonaws.com"},"auth":{"workloadIdentityBindings":[{"namespace":"system","serviceAccount":"api","provider":"IRSA","roleArn":"arn:aws:iam::123456789012:role/artifacts"}]}}]}}}})
     }
+    #[test]
+    fn workspace_irsa_rejects_other_backends_before_any_credential_lookup() {
+        let mut spec = artifact_store().data["spec"].clone();
+        spec["publication"] = json!("ManifestLast");
+        spec["retentionPolicy"] = json!("Retain");
+        spec["storage"]["s3"]["tls"] = json!({"verify":true});
+        let mode = Some("workspace-irsa");
+        assert!(checked_storage(&spec, mode).is_ok());
+        spec["storage"]["s3"]["auth"]["workloadIdentity"]["provider"] = json!("EKSPodIdentity");
+        assert!(checked_storage(&spec, Some("workload-identity")).is_ok());
+        assert_eq!(
+            checked_storage(&spec, mode).unwrap_err().code,
+            ErrorCode::FailedPrecondition
+        );
+        spec["storage"]["s3"]["auth"] = json!({
+            "type":"Secret","secretRef":{"name":"writer","accessKeyIdKey":"accessKeyId","secretAccessKeyKey":"secretAccessKey"}
+        });
+        assert!(checked_storage(&spec, None).is_ok());
+        assert_eq!(
+            checked_storage(&spec, mode).unwrap_err().code,
+            ErrorCode::FailedPrecondition
+        );
+        spec["storage"] = json!({"backend":"GCS","gcs":{"bucket":"artifacts","prefix":"tenant/"}});
+        assert!(checked_storage(&spec, None).is_ok());
+        assert_eq!(
+            checked_storage(&spec, mode).unwrap_err().code,
+            ErrorCode::FailedPrecondition
+        );
+    }
+
+    #[test]
+    fn ambiguous_host_grants_fail_closed() {
+        let mut p = policy();
+        let bindings = p
+            .pointer_mut("/spec/authorization/connections/rules/0/auth/workloadIdentityBindings")
+            .unwrap()
+            .as_array_mut()
+            .unwrap();
+        let mut conflicting = bindings[0].clone();
+        conflicting["roleArn"] = json!("arn:aws:iam::123456789012:role/other");
+        bindings.push(conflicting);
+        assert!(host().admitted(&p, &artifact_store(), "team-a").is_err());
+        let mut p = policy();
+        let rules = p
+            .pointer_mut("/spec/authorization/connections/rules")
+            .unwrap()
+            .as_array_mut()
+            .unwrap();
+        rules.push(rules[0].clone());
+        assert!(host().admitted(&p, &artifact_store(), "team-a").is_err());
+    }
+
     #[test]
     fn inline_host_requires_explicit_namespace_role_purpose_and_root_binding() {
         let h = host();
