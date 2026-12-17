@@ -10,6 +10,7 @@ use kube::{
     config::AuthInfo,
     core::{ApiResource, DynamicObject, GroupVersionKind},
 };
+use prokrust_api::{EnrollmentPhase, namespace_enrollment};
 use serde_json::{Value, json};
 
 use crate::proto::prokrust::api::v1alpha1::{
@@ -96,6 +97,66 @@ pub(crate) fn workspace_title(namespace: &Namespace) -> Option<String> {
         .get(crate::title::ANNOTATION)?
         .trim();
     (!title.is_empty()).then(|| title.to_owned())
+}
+
+/// Live enrollment metadata. The installation client is used only for the
+/// two namespace reads here. Resource authorization stays with the caller.
+#[derive(Debug)]
+pub(crate) struct Workspace {
+    pub name: String,
+    pub uid: String,
+    pub installation_uid: String,
+    pub phase: EnrollmentPhase,
+    pub artifact_irsa: Option<String>,
+}
+
+impl Workspace {
+    pub(crate) async fn get(
+        state: &Kubernetes,
+        name: &str,
+        admit: bool,
+    ) -> Result<Self, ConnectError> {
+        validate_identity(name, "workspace")?;
+        let namespaces = Api::<Namespace>::all(
+            client_from_config(state.broker_config.clone()).map_err(kube_error)?,
+        );
+        let installation = &state.broker_config.default_namespace;
+        let (workspace, system) =
+            tokio::try_join!(namespaces.get(name), namespaces.get(installation))
+                .map_err(kube_error)?;
+        let phase = namespace_enrollment(&workspace, installation)
+            .filter(|phase| {
+                system.metadata.name.as_deref() == Some(installation.as_str())
+                    && workspace.metadata.name.as_deref() == Some(name)
+                    && system.metadata.deletion_timestamp.is_none()
+                    && (!admit || *phase == EnrollmentPhase::Ready)
+            })
+            .ok_or_else(|| {
+                error(
+                    ErrorCode::PermissionDenied,
+                    "Workspace is not enrolled for this operation",
+                )
+            })?;
+        let (Some(uid), Some(installation_uid)) = (
+            workspace.metadata.uid,
+            system.metadata.uid.filter(|v| !v.is_empty()),
+        ) else {
+            return Err(error(
+                ErrorCode::Unavailable,
+                "Workspace enrollment identity unavailable",
+            ));
+        };
+        Ok(Self {
+            name: name.into(),
+            uid,
+            installation_uid,
+            phase,
+            artifact_irsa: workspace
+                .metadata
+                .labels
+                .and_then(|m| m.get("prokrust.ai/artifact-irsa").cloned()),
+        })
+    }
 }
 
 pub struct Kubernetes {

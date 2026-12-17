@@ -221,7 +221,11 @@ impl Authority {
         })
     }
 
-    async fn authorize(client: Client, scope: &TrainingDiagnosticScope) -> HistoryResult<Self> {
+    async fn authorize(
+        state: &Kubernetes,
+        client: Client,
+        scope: &TrainingDiagnosticScope,
+    ) -> HistoryResult<Self> {
         let kind = match scope.resource_kind.as_str() {
             "TrainingRun" => Kind::TrainingRun,
             "Model" => Kind::Model,
@@ -265,8 +269,8 @@ impl Authority {
             epoch_limit: None,
         };
         match kind {
-            Kind::TrainingRun => authority.authorize_run(client, &resource).await?,
-            Kind::Model => authority.authorize_model(client, &resource).await?,
+            Kind::TrainingRun => authority.authorize_run(state, client, &resource).await?,
+            Kind::Model => authority.authorize_model(state, client, &resource).await?,
             _ => unreachable!(),
         }
         authority.selected = if scope.attempt_uid.is_empty() {
@@ -297,7 +301,12 @@ impl Authority {
         Ok(authority)
     }
 
-    async fn authorize_run(&mut self, client: Client, run: &DynamicObject) -> HistoryResult<()> {
+    async fn authorize_run(
+        &mut self,
+        state: &Kubernetes,
+        client: Client,
+        run: &DynamicObject,
+    ) -> HistoryResult<()> {
         self.phase = run
             .data
             .pointer("/status/phase")
@@ -333,7 +342,7 @@ impl Authority {
             serde_json::from_value(value.clone()).map_err(|_| corrupt())?;
         let input = reference(&run.data, "/status/input")?;
         self.input_digest.clone_from(&input.digest);
-        let reader = Reader::authorize(client, &self.namespace).await?;
+        let reader = Reader::authorize(state, client, &self.namespace, None).await?;
         let expected_root =
             reader.workspace_uri(&format!("runs/training/{}/attempts/", self.run_uid));
         if status.store.uid != reader.store_identity.uid
@@ -448,6 +457,7 @@ impl Authority {
 
     async fn authorize_model(
         &mut self,
+        state: &Kubernetes,
         client: Client,
         model: &DynamicObject,
     ) -> HistoryResult<()> {
@@ -461,7 +471,7 @@ impl Authority {
         if status_link.is_none() && model.data.pointer("/status/trainingQueryRef").is_none() {
             return Ok(());
         }
-        let reader = Reader::authorize(client, &self.namespace).await?;
+        let reader = Reader::authorize(state, client, &self.namespace, None).await?;
         let (model_ref, manifest, input) = retained_model(&reader, model).await?;
         self.model_selected_step = selected_step(&manifest.contract.0)?;
         self.model_selected_epoch = epoch(
@@ -1160,7 +1170,7 @@ impl Kubernetes {
         let _permit = self.artifact_permit()?;
         bounded(async {
             let authority =
-                Authority::authorize(client, scope(req.scope.as_option(), false)?).await?;
+                Authority::authorize(self, client, scope(req.scope.as_option(), false)?).await?;
             let mut response = TrainingDiagnosticsSummaryResponse {
                 resource_uid: authority.resource_uid.clone(),
                 training_run_uid: authority.run_uid.clone(),
@@ -1285,7 +1295,7 @@ impl Kubernetes {
         bounded(async {
             let scope = scope(req.scope.as_option(), true)?;
             let query = SeriesQuery::from_request(&req)?;
-            let authority = Authority::authorize(client, scope).await?;
+            let authority = Authority::authorize(self, client, scope).await?;
             let attempt = authority.selected().ok_or_else(no_history)?;
             let mut read = authority.context()?;
             let frame = read.revision(attempt).await?.ok_or_else(no_history)?;
@@ -1339,7 +1349,7 @@ impl Kubernetes {
             } else {
                 req.limit as usize
             };
-            let authority = Authority::authorize(client, scope).await?;
+            let authority = Authority::authorize(self, client, scope).await?;
             let attempt = authority.selected().ok_or_else(no_history)?;
             let mut read = authority.context()?;
             let frame = read.revision(attempt).await?.ok_or_else(no_history)?;
@@ -1379,7 +1389,7 @@ impl Kubernetes {
         let _permit = self.artifact_permit()?;
         bounded(async {
             let scope = scope(req.scope.as_option(), true)?;
-            let authority = Authority::authorize(client, scope).await?;
+            let authority = Authority::authorize(self, client, scope).await?;
             let attempt = authority.selected().ok_or_else(no_history)?;
             let mut read = authority.context()?;
             let frame = read.revision(attempt).await?.ok_or_else(no_history)?;

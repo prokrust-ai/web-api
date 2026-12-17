@@ -59,6 +59,8 @@ webApi:
   argoUiBaseUrl: ""
   # Optional immutable external-account ConfigMap for artifact reads.
   artifactFederation: null
+  # Project the API token for scoped reads under each enrolled workspace role.
+  workspaceIRSA: false
   # Existing platform IAM binding; no IAM association or role is created here.
   artifactWorkloadIdentity: null
 

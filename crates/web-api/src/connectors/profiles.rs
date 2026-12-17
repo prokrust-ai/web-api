@@ -826,8 +826,9 @@ impl TableProfileService for Profiles {
                     .await
                     .map_err(|_| unavailable("Profile artifact reader unavailable"))?;
                 let bytes = crate::artifacts::read_profile_artifact(
+                    &self.state,
                     caller.clone(),
-                    &req.workspace,
+                    &scope.workspace,
                     &req.profile_uid,
                     "result.json",
                     reference,
@@ -856,8 +857,9 @@ impl TableProfileService for Profiles {
                 }
                 let preview = if let Some(preview) = result.preview.as_option() {
                     let bytes = crate::artifacts::read_profile_artifact(
+                        &self.state,
                         caller,
-                        &req.workspace,
+                        &scope.workspace,
                         &req.profile_uid,
                         "preview.json",
                         preview,
@@ -985,6 +987,8 @@ mod tests {
             name: "team".into(),
             uid: "workspace-uid".into(),
             installation_uid: "system-uid".into(),
+            phase: prokrust_api::EnrollmentPhase::Ready,
+            artifact_irsa: None,
         };
         let client = crate::kubernetes::client_from_config(kube::Config::new(
             "http://127.0.0.1:1".parse().unwrap(),

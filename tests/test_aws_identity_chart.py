@@ -16,6 +16,66 @@ class AwsIdentityChart(unittest.TestCase):
             self.assertRegex(result.stderr, r"artifactWorkloadIdentity|AWS STS|stsCIDRs|stsNetworkCIDRs")
             return []
         self.assertEqual(result.returncode,0,result.stderr);return json.loads(result.stdout[result.stdout.index('{'):])['objects']
+    def test_workspace_irsa_projects_one_rotating_token_and_scoped_sts_egress(self):
+        args = self.fixture.command(parent=True) + [
+            "--set", "web-api.webApi.workspaceIRSA=true",
+            "--set-json", "global.networkPolicy.awsAuth=" + json.dumps({
+                "enabled": True, "stsCIDRs": ["198.51.100.20/32"], "podIdentityAgentEnabled": True,
+            }),
+        ]
+        output = subprocess.check_output(args, text=True)
+        objects = json.loads(output[output.index("{"):])["objects"]
+        sa = next(item for item in objects if item["kind"] == "ServiceAccount")
+        self.assertNotIn("annotations", sa["metadata"])
+        role, = [item for item in objects if item["kind"] == "Role"]
+        binding, = [item for item in objects if item["kind"] == "RoleBinding"]
+        self.assertEqual(role["metadata"]["namespace"], "placement-test")
+        self.assertEqual(role["rules"], [{
+            "apiGroups": [""], "resources": ["serviceaccounts"],
+            "resourceNames": ["prokrust-web-api"], "verbs": ["get"],
+        }])
+        self.assertEqual(binding["roleRef"]["name"], role["metadata"]["name"])
+        self.assertEqual(binding["metadata"]["namespace"], "placement-test")
+        self.assertEqual(binding["subjects"], [{
+            "kind": "ServiceAccount", "name": "prokrust-web-api", "namespace": "placement-test",
+        }])
+        pod = next(item for item in objects if item["kind"] == "Deployment")["spec"]["template"]
+        self.assertEqual(pod["metadata"]["labels"]["prokrust.ai/aws-auth"], "true")
+        self.assertNotIn("prokrust.ai/aws-pod-identity", pod["metadata"]["labels"])
+        container = pod["spec"]["containers"][0]
+        env = {item["name"]: item for item in container["env"]}
+        self.assertEqual(env["RP_ARTIFACT_AUTH_MODE"]["value"], "workspace-irsa")
+        self.assertEqual(env["RP_ARTIFACT_WEB_IDENTITY_TOKEN_FILE"]["value"], "/var/run/prokrust/aws/token")
+        self.assertEqual(env["PROKRUST_WEB_API_SERVICE_ACCOUNT_NAME"]["valueFrom"]["fieldRef"]["fieldPath"], "spec.serviceAccountName")
+        self.assertEqual(env["PROKRUST_WEB_API_SERVICE_ACCOUNT_NAMESPACE"]["valueFrom"]["fieldRef"]["fieldPath"], "metadata.namespace")
+        for key in ["AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE", "RP_ARTIFACT_AWS_ROLE_ARN", "RP_ARTIFACT_AWS_IDENTITY_PROVIDER"]:
+            self.assertNotIn(key, env)
+        self.assertIn({"name": "artifact-aws-token", "mountPath": "/var/run/prokrust/aws", "readOnly": True}, container["volumeMounts"])
+        self.assertIn({"name": "artifact-aws-token", "projected": {
+            "defaultMode": 0o440, "sources": [{"serviceAccountToken": {
+                "path": "token", "audience": "sts.amazonaws.com", "expirationSeconds": 3600,
+            }}],
+        }}, pod["spec"]["volumes"])
+        network = next(item for item in objects if item["metadata"]["name"] == "prokrust-web-api-aws-auth")
+        self.assertEqual(network["spec"]["egress"], [{
+            "to": [{"ipBlock": {"cidr": "198.51.100.20/32"}}],
+            "ports": [{"protocol": "TCP", "port": 443}],
+        }])
+
+    def test_workspace_irsa_rejects_provider_conflicts_even_without_schema(self):
+        for key, value in [
+            ("artifactWorkloadIdentity", {"provider": "IRSA", "roleArn": "arn:aws:iam::123456789012:role/other"}),
+            ("artifactFederation", {"configMapName": "gcp", "configKey": "config", "audience": "gcp"}),
+            ("workspaceIRSA", "true"),
+        ]:
+            with self.subTest(key=key):
+                args = self.fixture.command(skip_schema=True) + [
+                    "--set-json", "webApi.workspaceIRSA=true", "--set-json", "webApi." + key + "=" + json.dumps(value),
+                ]
+                result = subprocess.run(args, capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("workspaceIRSA", result.stderr)
+
     def test_providers_and_families_keep_exact_identity_and_network_scope(self):
         for family in ('IPv4','IPv6'):
             for provider in ('IRSA','EKSPodIdentity'):

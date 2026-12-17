@@ -1,6 +1,7 @@
 //! Exact AWS workload identity contracts, independent of ambient SDK chains.
 
 pub use crate::aws_identity_provider::{
+    SystemIrsaScope, system_irsa_credentials, system_irsa_read_only_object_store_credentials,
     workload_identity_credentials, workload_identity_object_store_credentials,
 };
 

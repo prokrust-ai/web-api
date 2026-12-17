@@ -8,20 +8,20 @@ use std::{sync::Arc, time::Duration};
 use connectrpc::{
     ConnectError, ErrorCode, RequestContext, Response, ServiceRequest, ServiceResult,
 };
-use k8s_openapi::api::{authentication::v1::SelfSubjectReview, core::v1::Namespace};
+use k8s_openapi::api::authentication::v1::SelfSubjectReview;
 use kube::{
     Api, Client,
     api::{DeleteParams, ListParams, PostParams, Preconditions},
     core::DynamicObject,
 };
-use prokrust_api::{EnrollmentPhase, namespace_enrollment};
 use serde_json::{Value, json};
 
 use crate::{
     auth::access::CallerPrincipal,
     connect::prokrust::api::v1alpha1::ProviderCatalogService,
     kubernetes::{
-        Kubernetes, check_uid, client_from_config, kube_error, project, validate_identity,
+        Kubernetes, Workspace, check_uid, client_from_config, kube_error, project,
+        validate_identity,
     },
     proto::prokrust::api::v1alpha1::{
         BrowseConnectorSourcesRequest, ConnectionForm, ConnectionType, ConnectorDiscoveryResponse,
@@ -38,43 +38,6 @@ use registry::{ConnectionKind, Provider, Registry, SELECTOR_LIMIT, canonical};
 
 pub(crate) struct Catalog {
     pub(crate) state: Arc<Kubernetes>,
-}
-
-#[derive(Debug)]
-struct Workspace {
-    name: String,
-    uid: String,
-    installation_uid: String,
-}
-
-impl Workspace {
-    async fn get(state: &Kubernetes, name: &str, admit: bool) -> Result<Self, ConnectError> {
-        validate_identity(name, "connector")?;
-        let namespace_api = Api::<Namespace>::all(broker(state)?);
-        let installation = &state.broker_config.default_namespace;
-        let (workspace, system) =
-            tokio::try_join!(namespace_api.get(name), namespace_api.get(installation),)
-                .map_err(kube_error)?;
-        let phase = namespace_enrollment(&workspace, installation);
-        if system.metadata.deletion_timestamp.is_some()
-            || phase.is_none()
-            || (admit && phase != Some(EnrollmentPhase::Ready))
-        {
-            return Err(ConnectError::new(
-                ErrorCode::PermissionDenied,
-                "Workspace is not enrolled for this connector operation",
-            ));
-        }
-        let (Some(uid), Some(installation_uid)) = (workspace.metadata.uid, system.metadata.uid)
-        else {
-            return Err(unavailable("Workspace enrollment identity unavailable"));
-        };
-        Ok(Self {
-            name: name.into(),
-            uid,
-            installation_uid,
-        })
-    }
 }
 
 fn broker(state: &Kubernetes) -> Result<Client, ConnectError> {

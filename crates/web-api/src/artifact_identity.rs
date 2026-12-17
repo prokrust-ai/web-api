@@ -122,7 +122,7 @@ pub(crate) fn validate_s3_identity_account(
     Ok(())
 }
 
-fn identity_annotations(account: &ServiceAccount) -> BTreeMap<String, String> {
+pub(crate) fn identity_annotations(account: &ServiceAccount) -> BTreeMap<String, String> {
     account
         .metadata
         .annotations
