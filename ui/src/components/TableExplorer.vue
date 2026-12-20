@@ -615,12 +615,15 @@ onScopeDispose(() => {
 }
 .table-tabs :deep(.p-button) {
   position: relative;
-  border: 0;
   border-radius: 0;
   padding: 10px 0 13px;
   background: transparent;
   color: var(--table-muted);
   font-size: 13px;
+}
+/* PrimeVue restores a 1px border on hover and press. Keep both tab states the same size. */
+.table-tabs :deep(.p-button[aria-pressed]) {
+  border: 0;
 }
 .table-tabs :deep(.p-button[aria-pressed='true']) {
   color: var(--table-primary);
