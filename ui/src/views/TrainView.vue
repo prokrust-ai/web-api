@@ -117,6 +117,7 @@ const f = reactive({
   eventTable: '',
   entityRelation: '',
   independentTemporal: false,
+  independentFamily: 'IndependentTemporalV1',
   historicalLinks: false,
   excludeSeen: false,
   negativeSampling: 'Uniform' as NegativeSampling,
@@ -519,7 +520,7 @@ function build() {
         test: f.test / 100,
       },
       model: {
-        family: f.independentTemporal ? 'IndependentTemporalV1' : 'HeteroCountTimeV2',
+        family: f.independentTemporal ? f.independentFamily : 'HeteroCountTimeV2',
         hiddenDimension: f.hidden,
         layers: fanout.length,
         fanout,
@@ -914,9 +915,31 @@ onBeforeRouteUpdate((to) => {
               Fit independent temporal experts (CPU)
             </label>
             <small class="muted">
-              IndependentTemporalV1 uses historical links and evaluates NDCG@K after fitting. Set
-              Repeat, Discovery and Seasonality below. Large catalogs need additional memory.
+              Fit repeat, discovery and seasonality from historical links. Both versions evaluate
+              NDCG@K after fitting.
             </small>
+            <template v-if="f.independentTemporal">
+              <label for="independent-family">Discovery model</label>
+              <Select
+                input-id="independent-family"
+                aria-label="Discovery model"
+                v-model="f.independentFamily"
+                :options="[
+                  { value: 'IndependentTemporalV1', label: 'IndependentTemporalV1 · Dense' },
+                  { value: 'IndependentTemporalV2', label: 'IndependentTemporalV2 · Factorized' },
+                ]"
+                option-label="label"
+                option-value="value"
+              />
+              <small v-if="f.independentFamily === 'IndependentTemporalV2'" class="muted">
+                V2 uses compact history vectors and scores every eligible destination on CPU. Train
+                a new model and use its training graph snapshot for predictions.
+              </small>
+              <small v-else class="muted">
+                V1 uses a dense destination matrix. Memory grows with the square of the number of
+                destinations.
+              </small>
+            </template>
             <label for="historical-links"
               ><input
                 id="historical-links"

@@ -769,9 +769,48 @@ fn validate_observation_inputs(kind: Kind, spec: &Value) -> Result<(), ConnectEr
                 .map_err(|reason| invalid("spec", reason))?;
         }
     }
-    if matches!(kind, Kind::TrainingStudy) && !spec["grid"]["expertPlans"].is_null() {
+    let factorized = template["model"]["family"] == "IndependentTemporalV2";
+    if factorized {
+        let model: prokrust_api::TrainingModel = serde_json::from_value(template["model"].clone())
+            .map_err(|_| {
+                invalid(
+                    &format!("{prefix}.model"),
+                    "invalid factorized model settings",
+                )
+            })?;
+        let resources = serde_json::from_value(template["resources"].clone()).map_err(|_| {
+            invalid(
+                &format!("{prefix}.resources"),
+                "invalid CPU training budget",
+            )
+        })?;
+        model
+            .validate_family(&resources, !template["anchors"].is_null())
+            .map_err(|reason| invalid(&format!("{prefix}.model.family"), reason))?;
+    }
+    if matches!(kind, Kind::TrainingStudy)
+        && (!spec["grid"]["expertPlans"].is_null() || (factorized && !spec["grid"].is_null()))
+    {
         let grid: prokrust_api::TrainingStudyGrid = serde_json::from_value(spec["grid"].clone())
             .map_err(|_| invalid("spec.grid", "invalid study grid"))?;
+        if factorized {
+            if grid
+                .validation_metrics
+                .iter()
+                .any(|m| *m != prokrust_api::ValidationMetric::NdcgAtK)
+            {
+                return Err(invalid(
+                    "spec.grid.validationMetrics",
+                    "IndependentTemporalV2 requires NdcgAtK",
+                ));
+            }
+            if grid.expert_plans.iter().any(|p| !p.is_mixture()) {
+                return Err(invalid(
+                    "spec.grid.expertPlans",
+                    "IndependentTemporalV2 requires explicit strengths",
+                ));
+            }
+        }
         let policy: Option<prokrust_api::LinkTraining> =
             serde_json::from_value(template["model"]["linkTraining"].clone()).map_err(|_| {
                 invalid(
@@ -1208,6 +1247,35 @@ mod tests {
         endpoint["requestContext"] = json!({"env":"forged"});
         assert!(validate_observation_inputs(Kind::InferenceEndpoint, &endpoint).is_err());
         assert!(validate_observation_inputs(Kind::InferenceEndpoint, &json!({})).is_ok());
+    }
+
+    #[test]
+    fn factorized_preflight_rejects_gpu_budgets_and_incompatible_trials() {
+        let mut template = json!({
+            "anchors":{"start":"2025-01-01T00:00:00Z","end":"2026-01-01T00:00:00Z","step":"30d"},
+            "split":{"type":"TemporalRatio"}, "resources":{"requests":{"cpu":"2"}},
+            "model":{
+                "family":"IndependentTemporalV2", "hiddenDimension":8, "layers":1,
+                "fanout":[2], "temporalStrategy":"Last", "dropout":0.0, "learningRate":0.01,
+                "batchSize":2, "maxEpochs":1, "earlyStoppingPatience":1, "validationMetric":"NdcgAtK",
+                "relationVisibility":{"targetRelation":"HistoricalOnly"},
+                "linkTraining":{"experts":{"repeat":1,"discovery":0.5}}
+            }
+        });
+        let validate_study = |template: &Value, grid: Value| {
+            validate_observation_inputs(
+                Kind::TrainingStudy,
+                &json!({"template":template,"grid":grid}),
+            )
+        };
+        validate_observation_inputs(Kind::TrainingRun, &template).unwrap();
+        validate_study(&template, json!({"expertPlans":[{"repeat":0.25}]})).unwrap();
+        assert!(validate_study(&template, json!({"expertPlans":[{}]})).is_err());
+        assert!(validate_study(&template, json!({"validationMetrics":["RecallAtK"]})).is_err());
+        template["resources"]["requests"]["nvidia.com/gpu"] = json!("1");
+        template["resources"]["limits"] = json!({"nvidia.com/gpu":"1"});
+        assert!(validate_observation_inputs(Kind::TrainingRun, &template).is_err());
+        assert!(validate_study(&template, json!({})).is_err());
     }
 
     #[test]

@@ -117,6 +117,29 @@ describe('noncredential namespace training drafts', () => {
     })
     expect(readTrainingDraft('team-b', storage)).toBeUndefined()
   })
+  test('independent versions require an explicit, recognized choice', () => {
+    const storage = store()
+    for (const independentFamily of [
+      'IndependentTemporalV1',
+      'IndependentTemporalV2',
+      undefined,
+      'unknown',
+    ]) {
+      writeTrainingDraft(
+        'team-a',
+        {
+          mode: 'TrainingRun',
+          form: { independentTemporal: true, independentFamily },
+        },
+        storage,
+      )
+      const form = readTrainingDraft('team-a', storage)?.form
+      expect(form?.independentTemporal).toBe(true)
+      expect(form?.independentFamily).toBe(
+        independentFamily === 'unknown' ? undefined : independentFamily,
+      )
+    }
+  })
   test('same names are insufficient when restored query UID or digest changed', () => {
     const original = create(ResourceSchema, {
         name: 'query',
