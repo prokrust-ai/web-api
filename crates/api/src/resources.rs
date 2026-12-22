@@ -1311,9 +1311,9 @@ pub struct TrainingSplit {
 pub enum ModelFamily {
     #[default]
     HeteroCountTimeV2,
-    /// Fit separate repeat, discovery and seasonality signals for historical temporal links.
+    /// Legacy dense discovery for existing independent temporal workflows.
     IndependentTemporalV1,
-    /// Fit temporal experts with linear storage and exhaustive ranking on CPU or CUDA.
+    /// Fit independent temporal experts with linear storage and exhaustive ranking on CPU or CUDA.
     IndependentTemporalV2,
 }
 
@@ -1753,8 +1753,9 @@ pub struct TrainingModel {
     /// Control access to earlier links on the target relation. Omit to keep it masked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relation_visibility: Option<RelationVisibility>,
-    /// Omit to use HeteroCountTimeV2 on CPU or CUDA. Choose IndependentTemporalV2
-    /// for factorized discovery or IndependentTemporalV1 for dense discovery.
+    /// Omit to use HeteroCountTimeV2. For independent temporal ranking, select
+    /// IndependentTemporalV2, the default in the independent training form.
+    /// Select IndependentTemporalV1 to train a legacy dense model.
     /// Both default to CPU. For CUDA, request and limit nvidia.com/gpu to "1", use one
     /// CPU worker and keep discovery positive (default one).
     /// Both independent families require temporal anchors, HistoricalOnly,
@@ -1842,26 +1843,22 @@ impl TrainingModel {
         if links.loss == Some(LinkTrainingLoss::BprWithBce) {
             return Err("Independent temporal ranking does not support BprWithBce");
         }
-        let gpu = "nvidia.com/gpu";
-        let request = resources.requests.get(gpu).map(String::as_str);
+        links.validate_for_visibility(self.relation_visibility.as_ref())?;
+        const GPU: &str = "nvidia.com/gpu";
+        let request = resources.requests.get(GPU).map(String::as_str);
         let limit = resources
             .limits
             .as_ref()
-            .and_then(|r| r.get(gpu))
+            .and_then(|limits| limits.get(GPU))
             .map(String::as_str);
         match (request, limit) {
-            (None, None) => {}
-            (Some("1"), Some("1")) if links.eligibility().1 => {}
-            (Some("1"), Some("1")) => {
-                return Err("Independent temporal CUDA requires positive discovery");
-            }
-            _ => {
-                return Err(
-                    "Independent temporal CUDA requires nvidia.com/gpu set to 1 in both requests and limits",
-                );
-            }
+            (None, None) => Ok(()),
+            (Some("1"), Some("1")) if links.eligibility().1 => Ok(()),
+            (Some("1"), Some("1")) => Err("Independent temporal CUDA requires positive discovery"),
+            _ => Err(
+                "Independent temporal CUDA requires nvidia.com/gpu set to 1 in both requests and limits",
+            ),
         }
-        links.validate_for_visibility(self.relation_visibility.as_ref())
     }
 }
 
