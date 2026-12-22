@@ -393,3 +393,51 @@ fn independent_fit_is_explicit_and_requires_compatible_controls() {
     resources.limits = None;
     repeat_only.validate_family(&resources, true).unwrap();
 }
+
+#[test]
+fn factorized_temporal_ranking_requires_explicit_historical_cpu_training() {
+    use prokrust_api::{ModelFamily, ResourceRequirements};
+    let model: TrainingModel = serde_json::from_value(json!({
+        "family":"IndependentTemporalV2", "hiddenDimension":8, "layers":1,
+        "fanout":[2], "temporalStrategy":"Last", "dropout":0.0, "learningRate":0.01,
+        "batchSize":2, "maxEpochs":1, "earlyStoppingPatience":1, "validationMetric":"NdcgAtK",
+        "relationVisibility":{"targetRelation":"HistoricalOnly"},
+        "linkTraining":{"experts":{"repeat":1,"discovery":0.5,"seasonality":0.25}}
+    }))
+    .unwrap();
+    assert_eq!(model.family, ModelFamily::IndependentTemporalV2);
+    assert_eq!(json!(model)["family"], "IndependentTemporalV2");
+    let cpu: ResourceRequirements =
+        serde_json::from_value(json!({"requests":{"cpu":"2"}})).unwrap();
+    model.validate_family(&cpu, true).unwrap();
+    assert!(model.validate_family(&cpu, false).is_err());
+    for raw in [
+        json!({"requests":{"nvidia.com/gpu":"1"}}),
+        json!({"requests":{"cpu":"2"},"limits":{"nvidia.com/gpu":"1"}}),
+        json!({"requests":{"nvidia.com/gpu":"1"},"limits":{"nvidia.com/gpu":"1"}}),
+        json!({"requests":{"nvidia.com/gpu":"0"},"limits":{"nvidia.com/gpu":"0"}}),
+    ] {
+        let resources = serde_json::from_value(raw).unwrap();
+        assert!(model.validate_family(&resources, true).is_err());
+    }
+    for (field, replacement) in [
+        ("validationMetric", json!("RecallAtK")),
+        ("validationIntervalSteps", json!(1)),
+        ("relationVisibility", json!({"targetRelation":"Masked"})),
+        ("linkTraining", Value::Null),
+        ("linkTraining", json!({"experts":{}})),
+        (
+            "linkTraining",
+            json!({"experts":{"repeat":1},"loss":"BprWithBce"}),
+        ),
+        (
+            "linkTraining",
+            json!({"experts":{"discovery":1},"excludeSeen":true}),
+        ),
+    ] {
+        let mut wire = json!(model);
+        wire[field] = replacement;
+        let invalid: TrainingModel = serde_json::from_value(wire).unwrap();
+        assert!(invalid.validate_family(&cpu, true).is_err(), "{field}");
+    }
+}

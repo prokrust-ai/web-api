@@ -96,6 +96,12 @@ const f = reactive({
 const selectedModelTask = computed(() =>
   f.modelKind === 'Model' && model.value?.name === f.model ? text(model.value.spec?.task) : '',
 )
+// Model resources expose the task only. The controller checks their verified manifest.
+const factorized = computed(() => {
+  if (!model.value || model.value.name !== f.model) return false
+  const path = f.modelKind === 'TrainingStudy' ? 'template.model.family' : 'model.family'
+  return field(model.value.spec, path) === 'IndependentTemporalV2'
+})
 const canUseContext = computed(
   () => !['StaticLinkPrediction', 'Forecast'].includes(selectedModelTask.value),
 )
@@ -300,6 +306,8 @@ function build() {
         throw new Error(
           'Remove nvidia.com/gpu from the shared budget and use the GPU scoring option.',
         )
+      if (f.cudaPredictor && factorized.value)
+        throw new Error('IndependentTemporalV2 requires CPU scoring. Turn off GPU scoring.')
       if (f.cudaPredictor && !gpuAvailable.value)
         throw new Error(
           'GPU scoring is unavailable. Check the workspace policy or select CPU scoring.',
@@ -825,13 +833,17 @@ watch(
                   id="cuda-predictor"
                   v-model="f.cudaPredictor"
                   type="checkbox"
-                  :disabled="!gpuAvailable && !f.cudaPredictor"
+                  :disabled="(!gpuAvailable || factorized) && !f.cudaPredictor"
                 />
                 Use one NVIDIA GPU for scoring
               </label>
-              <small v-if="gpuAvailable" class="muted">
-                Requires a link model with Last sampling and an NVIDIA GPU with compute capability
-                8.9. Materialization stays on CPU. Scoring uses the same CPU and memory budget.
+              <small v-if="factorized" class="muted">
+                IndependentTemporalV2 requires CPU scoring. Keep GPU scoring off.
+              </small>
+              <small v-else-if="gpuAvailable" class="muted">
+                Requires a compatible link model with Last sampling and an NVIDIA GPU with compute
+                capability 8.9. IndependentTemporalV2 uses CPU only. Materialization stays on CPU.
+                Scoring uses the same CPU and memory budget.
               </small>
               <small v-else class="muted">
                 GPU scoring requires a CUDA predictor image in the workspace policy.

@@ -39,6 +39,7 @@ const fields = [
   'eventTable',
   'entityRelation',
   'independentTemporal',
+  'independentFamily',
   'historicalLinks',
   'excludeSeen',
   'negativeSampling',
@@ -112,6 +113,8 @@ function selectForm(value: unknown) {
     const v = obj[name]
     if (name === 'resources') {
       if (v && typeof v === 'object') form[name] = budget(v)
+    } else if (name === 'independentFamily') {
+      if (v === 'IndependentTemporalV1' || v === 'IndependentTemporalV2') form[name] = v
     } else if (name === 'negativeSampling') {
       if (
         typeof v === 'string' &&

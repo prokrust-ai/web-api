@@ -153,3 +153,33 @@ test('workspace without a CUDA predictor keeps CPU scoring available', async ({ 
     0,
   )
 })
+
+test('factorized runs and studies keep batch scoring on CPU', async ({ page }) => {
+  const mock = await mockApi(page)
+  const policy = resource('default')
+  policy.status.placement = {
+    cudaPredictor: { templates: { l4: { allowedRoles: ['predictor'] } } },
+  }
+  mock.records.ProkrustPolicy = [policy]
+  const model = { family: 'IndependentTemporalV2' }
+  mock.records.TrainingRun = [resource('factorized-run', { model })]
+  mock.records.TrainingStudy = [resource('factorized-study', { template: { model } })]
+  await signIn(page)
+  await navigate(page, '/predict?create=1')
+  await page.getByText('Compute budget', { exact: true }).click()
+  const toggle = page.getByRole('checkbox', { name: 'Use one NVIDIA GPU for scoring' })
+  await expect(toggle).toBeEnabled()
+  for (const [kind, name] of [
+    ['TrainingRun', 'factorized-run'],
+    ['TrainingStudy', 'factorized-study'],
+  ] as const) {
+    await page
+      .getByRole('group', { name: 'Model input' })
+      .getByRole('combobox', { name: 'Source kind' })
+      .click()
+    await page.getByRole('option', { name: kind, exact: true }).click()
+    await choose(page, 'Model input resource', name)
+    await expect(toggle).toBeDisabled()
+    await expect(page.getByText(/IndependentTemporalV2 requires CPU scoring/)).toBeVisible()
+  }
+})
