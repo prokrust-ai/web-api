@@ -600,6 +600,10 @@ pub struct PolicyImages {
     /// Select the release image for the inference model server. Update the image reference when
     /// adopting a compatible build for that workload.
     pub model_server: String,
+    /// Pin the CUDA model server by digest for single-GPU IndependentTemporalV2
+    /// endpoints. Omit this setting to disable GPU serving in this workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_server_cuda: Option<String>,
     /// Select the release image for the Ballista scheduler. Update the image reference when
     /// adopting a compatible build for that workload.
     pub ballista_scheduler: String,

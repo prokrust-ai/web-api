@@ -527,6 +527,10 @@
     "dataIdentity": false,
     "role": "frozen execution configuration"
   },
+  "spec.execution.images.modelServerCuda": {
+    "dataIdentity": false,
+    "role": "frozen execution configuration"
+  },
   "spec.execution.images.operator": {
     "dataIdentity": false,
     "role": "frozen execution configuration"

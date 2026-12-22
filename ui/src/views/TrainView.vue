@@ -4,7 +4,7 @@ import { constraintSettings, temporalObjectives, type ConstraintInput } from '..
 import ExpertStrengths from '../components/ExpertStrengths.vue'
 import { anchorSource } from '../observation-inputs'
 import PodPlacement from '../components/PodPlacement.vue'
-import { placementFields } from '../placement'
+import { placementFields, usePlacementPolicy } from '../placement'
 import { useQueryContext } from '../query-context'
 import { protectContextDraft } from '../context-drafts'
 import { fieldHelp } from '../field-help'
@@ -117,7 +117,7 @@ const f = reactive({
   eventTable: '',
   entityRelation: '',
   independentTemporal: false,
-  independentFamily: 'IndependentTemporalV1',
+  independentFamily: 'IndependentTemporalV2',
   historicalLinks: false,
   excludeSeen: false,
   negativeSampling: 'Uniform' as NegativeSampling,
@@ -131,6 +131,7 @@ const f = reactive({
   materializationPlacement: '',
   resources: defaultResourceBudget(),
 })
+const { policy } = usePlacementPolicy()
 const cudaTrainer = computed(() => Object.hasOwn(object(f.resources.limits), 'nvidia.com/gpu'))
 const draftNamespace = session.namespace
 const draftScope = workspaceDraftScope() + (context ? `.query.${context.query.value!.uid}` : '')
@@ -491,10 +492,23 @@ function build() {
     )
     const experts = expertSettings(task.value, mode.value === 'TrainingStudy', f)
     if (f.independentTemporal) {
-      if (cudaTrainer.value || Object.hasOwn(object(f.resources.requests), 'nvidia.com/gpu'))
-        throw new Error(
-          'Remove the GPU from the training budget to fit independent experts on CPU.',
+      const gpu = 'nvidia.com/gpu'
+      if (cudaTrainer.value || Object.hasOwn(object(f.resources.requests), gpu)) {
+        if (f.independentFamily !== 'IndependentTemporalV2')
+          throw new Error('Remove the GPU from the training budget to fit V1 experts on CPU.')
+        if (!policy.value.cudaTrainerAvailable)
+          throw new Error('GPU training requires a CUDA trainer image in the workspace policy.')
+        if (
+          object(f.resources.requests)[gpu] !== '1' ||
+          object(f.resources.limits)[gpu] !== '1' ||
+          f.workers !== 1
         )
+          throw new Error(
+            'V2 GPU training requires one NVIDIA GPU in both requests and limits and one CPU worker.',
+          )
+        if (experts.template?.discovery === 0 || experts.grid.some((p) => p.discovery === 0))
+          throw new Error('Keep Discovery above zero in every GPU training trial.')
+      }
       if (
         task.value !== 'TemporalLinkPrediction' ||
         !temporal.value ||
@@ -912,7 +926,7 @@ onBeforeRouteUpdate((to) => {
                 v-model="f.independentTemporal"
                 @change="selectIndependentFamily"
               />
-              Fit independent temporal experts (CPU)
+              Fit independent temporal experts
             </label>
             <small class="muted">
               Fit repeat, discovery and seasonality from historical links. Both versions evaluate
@@ -925,19 +939,25 @@ onBeforeRouteUpdate((to) => {
                 aria-label="Discovery model"
                 v-model="f.independentFamily"
                 :options="[
-                  { value: 'IndependentTemporalV1', label: 'IndependentTemporalV1 · Dense' },
                   { value: 'IndependentTemporalV2', label: 'IndependentTemporalV2 · Factorized' },
+                  { value: 'IndependentTemporalV1', label: 'IndependentTemporalV1 · Legacy' },
                 ]"
                 option-label="label"
                 option-value="value"
               />
               <small v-if="f.independentFamily === 'IndependentTemporalV2'" class="muted">
-                V2 uses compact history vectors and scores every eligible destination on CPU. Train
-                a new model and use its training graph snapshot for predictions.
+                V2 scores every eligible destination on CPU by default. Use the training graph
+                snapshot for predictions.
+                <template v-if="policy.cudaTrainerAvailable">
+                  To train on CUDA, add one NVIDIA GPU, use one CPU worker and keep Discovery above
+                  zero.
+                </template>
+                <template v-else
+                  >GPU training requires a CUDA trainer image in the workspace policy.</template
+                >
               </small>
               <small v-else class="muted">
-                V1 uses a dense destination matrix. Memory grows with the square of the number of
-                destinations.
+                V1 uses dense discovery. Choose this legacy family to train a V1 model on CPU.
               </small>
             </template>
             <label for="historical-links"
@@ -1233,7 +1253,11 @@ onBeforeRouteUpdate((to) => {
             </div>
             <div class="field wide">
               <ResourceBudget
-                :training-gpu="!f.independentTemporal || cudaTrainer"
+                :training-gpu="
+                  !f.independentTemporal ||
+                  cudaTrainer ||
+                  (f.independentFamily === 'IndependentTemporalV2' && !!policy.cudaTrainerAvailable)
+                "
                 licensed
                 v-model="f.resources"
                 label="Training resource budget"

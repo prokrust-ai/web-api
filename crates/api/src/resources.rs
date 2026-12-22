@@ -1311,9 +1311,9 @@ pub struct TrainingSplit {
 pub enum ModelFamily {
     #[default]
     HeteroCountTimeV2,
-    /// Fit separate repeat, discovery and seasonality signals for historical temporal links.
+    /// Legacy dense discovery for existing independent temporal workflows.
     IndependentTemporalV1,
-    /// Fit temporal experts with factorized discovery and exhaustive CPU ranking.
+    /// Fit independent temporal experts with linear storage and exhaustive ranking on CPU or CUDA.
     IndependentTemporalV2,
 }
 
@@ -1753,10 +1753,10 @@ pub struct TrainingModel {
     /// Control access to earlier links on the target relation. Omit to keep it masked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relation_visibility: Option<RelationVisibility>,
-    /// Omit to use HeteroCountTimeV2 on CPU or CUDA. Choose IndependentTemporalV2
-    /// for factorized discovery and exhaustive ranking on CPU. Omit GPU requests
-    /// and limits for V2. Choose IndependentTemporalV1 for dense discovery on CPU
-    /// or CUDA. For V1 CUDA, request and limit nvidia.com/gpu to "1", use one
+    /// Omit to use HeteroCountTimeV2. For independent temporal ranking, select
+    /// IndependentTemporalV2, the default in the independent training form.
+    /// Select IndependentTemporalV1 to train a legacy dense model.
+    /// Both default to CPU. For CUDA, request and limit nvidia.com/gpu to "1", use one
     /// CPU worker and keep discovery positive (default one).
     /// Both independent families require temporal anchors, HistoricalOnly,
     /// at least one expert strength and NdcgAtK. Omit validationIntervalSteps,
@@ -1843,27 +1843,22 @@ impl TrainingModel {
         if links.loss == Some(LinkTrainingLoss::BprWithBce) {
             return Err("Independent temporal ranking does not support BprWithBce");
         }
-        let gpu = "nvidia.com/gpu";
-        let request = resources.requests.get(gpu).map(String::as_str);
+        links.validate_for_visibility(self.relation_visibility.as_ref())?;
+        const GPU: &str = "nvidia.com/gpu";
+        let request = resources.requests.get(GPU).map(String::as_str);
         let limit = resources
             .limits
             .as_ref()
-            .and_then(|r| r.get(gpu))
+            .and_then(|limits| limits.get(GPU))
             .map(String::as_str);
         match (request, limit) {
-            (None, None) => {}
-            _ if self.family == ModelFamily::IndependentTemporalV2 => {
-                return Err(
-                    "IndependentTemporalV2 requires CPU training. Omit nvidia.com/gpu requests and limits",
-                );
-            }
-            (Some("1"), Some("1")) if links.eligibility().1 => {}
-            (Some("1"), Some("1")) => {
-                return Err("IndependentTemporalV1 GPU training requires positive discovery");
-            }
-            _ => return Err("IndependentTemporalV1 requires one GPU in both requests and limits"),
+            (None, None) => Ok(()),
+            (Some("1"), Some("1")) if links.eligibility().1 => Ok(()),
+            (Some("1"), Some("1")) => Err("Independent temporal CUDA requires positive discovery"),
+            _ => Err(
+                "Independent temporal CUDA requires nvidia.com/gpu set to 1 in both requests and limits",
+            ),
         }
-        links.validate_for_visibility(self.relation_visibility.as_ref())
     }
 }
 
@@ -1929,10 +1924,7 @@ pub struct TrainingForecastOverrides {
     validation = "!has(self.model.linkTraining) || !has(self.model.linkTraining.loss) || self.model.linkTraining.loss != 'BprWithBce' || (has(self.model.validationMetric) && self.model.validationMetric in ['NdcgAtK', 'RecallAtK'])"
 )]
 #[x_kube(
-    validation = "!has(self.model.family) || self.model.family != 'IndependentTemporalV1' || (!('nvidia.com/gpu' in self.resources.requests) && (!has(self.resources.limits) || !('nvidia.com/gpu' in self.resources.limits))) || ('nvidia.com/gpu' in self.resources.requests && has(self.resources.limits) && 'nvidia.com/gpu' in self.resources.limits && self.resources.requests['nvidia.com/gpu'] == '1' && self.resources.limits['nvidia.com/gpu'] == '1' && (!has(self.cpuWorkers) || self.cpuWorkers == 1) && has(self.model.linkTraining) && has(self.model.linkTraining.experts) && (!has(self.model.linkTraining.experts.discovery) || self.model.linkTraining.experts.discovery > 0.0))"
-)]
-#[x_kube(
-    validation = "!has(self.model.family) || self.model.family != 'IndependentTemporalV2' || (!('nvidia.com/gpu' in self.resources.requests) && (!has(self.resources.limits) || !('nvidia.com/gpu' in self.resources.limits)))"
+    validation = "!has(self.model.family) || !(self.model.family in ['IndependentTemporalV1', 'IndependentTemporalV2']) || (!('nvidia.com/gpu' in self.resources.requests) ? (!has(self.resources.limits) || !('nvidia.com/gpu' in self.resources.limits)) : (self.resources.requests['nvidia.com/gpu'] == '1' && has(self.resources.limits) && 'nvidia.com/gpu' in self.resources.limits && self.resources.limits['nvidia.com/gpu'] == '1' && (!has(self.cpuWorkers) || self.cpuWorkers == 1) && has(self.model.linkTraining) && has(self.model.linkTraining.experts) && (!has(self.model.linkTraining.experts.discovery) || self.model.linkTraining.experts.discovery > 0.0)))"
 )]
 pub struct TrainingRunSpec {
     /// Selects an approved trainer template for training Pods. Use it when the run needs a

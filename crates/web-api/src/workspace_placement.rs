@@ -74,7 +74,7 @@ impl Catalog {
         policy: Option<&PolicyExecution>,
         cuda: bool,
     ) -> PodPlacement {
-        if cuda && matches!(role, Role::Trainer | Role::Predictor) {
+        if cuda && matches!(role, Role::Trainer | Role::Predictor | Role::Serving) {
             return serde_json::from_value(json!({
                     "nodeSelector": {"kubernetes.io/arch": "amd64"},
                     "tolerations": [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]
@@ -169,11 +169,18 @@ impl Catalog {
         };
         let policy = policy.as_ref();
         let mut options = self.options_for(policy, profile, &roles, false);
-        if policy.is_some() {
+        let trainer_enabled = image_enabled(execution, "trainerCuda");
+        if trainer_enabled {
+            options["cudaTrainerAvailable"] = json!(true);
+        }
+        if policy.is_some() || trainer_enabled {
             options["cudaTrainer"] = self.options_for(policy, profile, &[Role::Trainer], true);
         }
-        if predictor_enabled(execution) {
+        if image_enabled(execution, "batchPredictorCuda") {
             options["cudaPredictor"] = self.options_for(policy, profile, &[Role::Predictor], true);
+        }
+        if image_enabled(execution, "modelServerCuda") {
+            options["cudaServing"] = self.options_for(policy, profile, &[Role::Serving], true);
         }
         Ok((options != json!({"effective":{}})).then_some(options))
     }
@@ -264,16 +271,17 @@ impl Catalog {
     }
 }
 
-fn predictor_enabled(execution: &Value) -> bool {
+fn image_enabled(execution: &Value, name: &str) -> bool {
     execution
-        .pointer("/images/batchPredictorCuda")
+        .get("images")
+        .and_then(|images| images.get(name))
         .and_then(Value::as_str)
-        .is_some_and(|image| !image.is_empty())
+        .is_some_and(|image| !image.trim().is_empty())
 }
 
 pub(crate) fn requires_cuda(kind: Kind, spec: &Value) -> bool {
     let template = match kind {
-        Kind::TrainingRun => spec,
+        Kind::TrainingRun | Kind::InferenceEndpoint => spec,
         Kind::TrainingStudy => &spec["template"],
         Kind::PredictionRun => {
             return spec
@@ -415,8 +423,17 @@ mod tests {
 
         let catalog = Catalog::default();
         let profile = WorkloadPlacementProfile::Arm64;
-        let options = catalog.options_for(None, profile, &[Role::Trainer], true);
-        let placement = &options["effective"]["trainer"][""];
+        let cpu = catalog
+            .options(&json!({"images":{"trainerCuda":"  "}}), profile)
+            .unwrap()
+            .unwrap();
+        assert!(cpu.get("cudaTrainerAvailable").is_none());
+        let options = catalog
+            .options(&json!({"images":{"trainerCuda":"configured"}}), profile)
+            .unwrap()
+            .unwrap();
+        assert_eq!(options["cudaTrainerAvailable"], true);
+        let placement = &options["cudaTrainer"]["effective"]["trainer"][""];
         assert_eq!(placement["nodeSelector"]["kubernetes.io/arch"], "amd64");
         assert_eq!(
             placement["tolerations"],
@@ -450,6 +467,34 @@ mod tests {
         assert_eq!(
             catalog.submission_baseline(profile, Role::Materialization, None, true),
             catalog.baseline(profile, Role::Materialization)
+        );
+    }
+
+    #[test]
+    fn serving_cuda_is_independent_of_batch_and_cpu_placement() {
+        let profile = WorkloadPlacementProfile::Arm64;
+        let catalog = Catalog::default();
+        let endpoint = json!({"resources":{"requests":{"nvidia.com/gpu":"1"},"limits":{"nvidia.com/gpu":"1"}}});
+        assert!(requires_cuda(Kind::InferenceEndpoint, &endpoint));
+        assert!(!requires_cuda(Kind::PredictionRun, &endpoint));
+        let policy = json!({"images":{"batchPredictorCuda":"configured","modelServerCuda":""}});
+        assert!(
+            catalog
+                .options(&policy, profile)
+                .unwrap()
+                .unwrap()
+                .get("cudaServing")
+                .is_none()
+        );
+        let policy = json!({"images":{"modelServerCuda":"configured"}});
+        let options = catalog.options(&policy, profile).unwrap().unwrap();
+        assert!(options.get("cudaPredictor").is_none());
+        let serving = &options["cudaServing"]["effective"]["serving"][""];
+        assert_eq!(serving["nodeSelector"]["kubernetes.io/arch"], "amd64");
+        assert_eq!(serving["tolerations"][0]["key"], "nvidia.com/gpu");
+        assert_eq!(
+            options["effective"]["serving"][""]["nodeSelector"]["kubernetes.io/arch"],
+            "arm64"
         );
     }
 

@@ -395,7 +395,7 @@ fn independent_fit_is_explicit_and_requires_compatible_controls() {
 }
 
 #[test]
-fn factorized_temporal_ranking_requires_explicit_historical_cpu_training() {
+fn factorized_temporal_ranking_accepts_only_cpu_or_one_discovery_gpu() {
     use prokrust_api::{ModelFamily, ResourceRequirements};
     let model: TrainingModel = serde_json::from_value(json!({
         "family":"IndependentTemporalV2", "hiddenDimension":8, "layers":1,
@@ -411,10 +411,20 @@ fn factorized_temporal_ranking_requires_explicit_historical_cpu_training() {
         serde_json::from_value(json!({"requests":{"cpu":"2"}})).unwrap();
     model.validate_family(&cpu, true).unwrap();
     assert!(model.validate_family(&cpu, false).is_err());
+    let cuda = serde_json::from_value(
+        json!({"requests":{"nvidia.com/gpu":"1"},"limits":{"nvidia.com/gpu":"1"}}),
+    )
+    .unwrap();
+    model.validate_family(&cuda, true).unwrap();
+    let mut repeat_only = json!(model);
+    repeat_only["linkTraining"]["experts"]["discovery"] = json!(0.);
+    let repeat_only: TrainingModel = serde_json::from_value(repeat_only).unwrap();
+    assert!(repeat_only.validate_family(&cuda, true).is_err());
+    repeat_only.validate_family(&cpu, true).unwrap();
     for raw in [
         json!({"requests":{"nvidia.com/gpu":"1"}}),
         json!({"requests":{"cpu":"2"},"limits":{"nvidia.com/gpu":"1"}}),
-        json!({"requests":{"nvidia.com/gpu":"1"},"limits":{"nvidia.com/gpu":"1"}}),
+        json!({"requests":{"nvidia.com/gpu":"2"},"limits":{"nvidia.com/gpu":"2"}}),
         json!({"requests":{"nvidia.com/gpu":"0"},"limits":{"nvidia.com/gpu":"0"}}),
     ] {
         let resources = serde_json::from_value(raw).unwrap();

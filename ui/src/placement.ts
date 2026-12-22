@@ -72,6 +72,7 @@ export function refreshPlacement() {
 }
 
 export function placementOptions(value: JsonObject, role: PlacementRole, cuda = false) {
+  if (role === 'serving' && cuda) return object(value.cudaServing)
   if (role === 'predictor' && cuda) return object(value.cudaPredictor)
   return role === 'trainer' && cuda && value.cudaTrainer ? object(value.cudaTrainer) : value
 }

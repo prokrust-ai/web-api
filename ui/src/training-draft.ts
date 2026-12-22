@@ -181,8 +181,12 @@ export function readTrainingDraft(
       !['TrainingStudy', 'TrainingRun'].includes(String(data.mode))
     )
       return
+    const form = selectForm(data.form)
+    // Before the family selector, an enabled independent draft always meant V1.
+    if (form.independentTemporal && !form.independentFamily)
+      form.independentFamily = 'IndependentTemporalV1'
     return {
-      form: selectForm(data.form),
+      form,
       mode: data.mode as TrainingDraft['mode'],
       queryPin: pin(data.queryPin),
       snapshotPin: pin(data.snapshotPin),
