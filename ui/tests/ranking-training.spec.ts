@@ -86,11 +86,12 @@ for (const [family, cuda] of [
       const discovery = page.getByRole('combobox', { name: 'Discovery model' })
       await expect(discovery).toHaveCount(0)
       await optIn.check()
-      await expect(discovery).toContainText('IndependentTemporalV1')
-      if (family === 'IndependentTemporalV2') {
+      await expect(discovery).toContainText('IndependentTemporalV2 · Factorized')
+      await expect(page.getByText(/scores every eligible destination on CPU/)).toBeVisible()
+      if (family === 'IndependentTemporalV1') {
         await discovery.click()
-        await page.getByRole('option', { name: 'IndependentTemporalV2 · Factorized' }).click()
-        await expect(page.getByText(/scores every eligible destination on CPU/)).toBeVisible()
+        await page.getByRole('option', { name: 'IndependentTemporalV1 · Legacy' }).click()
+        await expect(page.getByText(/V1 uses dense discovery/)).toBeVisible()
       }
       const addGpu = page.getByRole('button', { name: 'Add NVIDIA GPU', exact: true })
       if (cuda) {

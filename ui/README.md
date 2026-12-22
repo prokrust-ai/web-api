@@ -23,15 +23,18 @@ to see multiple checks within an epoch.
 
 ## Temporal link training
 
-The default family stays `HeteroCountTimeV2`. For a temporal link query,
-enable **Fit independent temporal experts** and choose a **Discovery model**.
-The initial choice is `IndependentTemporalV1` with dense discovery.
-`IndependentTemporalV2` uses compact history vectors and scores every eligible
-destination on CPU or CUDA. Train a new model and use the exact training graph
-snapshot for batch predictions and online endpoints. V1 weights are
-incompatible. Both choices use historical links and evaluate NDCG@K after fitting.
+For a temporal link query, enable **Fit independent temporal experts**.
+New runs and studies default to **IndependentTemporalV2 · Factorized** under
+**Discovery model**. V2 uses compact history vectors and scores every eligible
+destination on CPU by default. You can also select CUDA. For batch predictions
+and online endpoints, use the exact graph snapshot from training.
+
+Choose **IndependentTemporalV1 · Legacy** for dense discovery. Existing V1
+drafts retain their selection. To move from V1 to V2, train a new model.
+Both families use historical links and evaluate NDCG@K after fitting.
 In a study, compare expert profiles across matched seeds. The first profile
-is the baseline.
+is the baseline. With independent experts disabled, the model family remains
+`HeteroCountTimeV2`.
 
 For a run or study template, put these settings under `model`, use temporal
 anchors and omit GPU requests and limits for CPU training. For V2 GPU training,

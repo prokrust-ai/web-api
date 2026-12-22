@@ -117,7 +117,7 @@ const f = reactive({
   eventTable: '',
   entityRelation: '',
   independentTemporal: false,
-  independentFamily: 'IndependentTemporalV1',
+  independentFamily: 'IndependentTemporalV2',
   historicalLinks: false,
   excludeSeen: false,
   negativeSampling: 'Uniform' as NegativeSampling,
@@ -939,8 +939,8 @@ onBeforeRouteUpdate((to) => {
                 aria-label="Discovery model"
                 v-model="f.independentFamily"
                 :options="[
-                  { value: 'IndependentTemporalV1', label: 'IndependentTemporalV1 · Dense' },
                   { value: 'IndependentTemporalV2', label: 'IndependentTemporalV2 · Factorized' },
+                  { value: 'IndependentTemporalV1', label: 'IndependentTemporalV1 · Legacy' },
                 ]"
                 option-label="label"
                 option-value="value"
@@ -957,8 +957,7 @@ onBeforeRouteUpdate((to) => {
                 >
               </small>
               <small v-else class="muted">
-                V1 uses a dense destination matrix. Memory grows with the square of the number of
-                destinations.
+                V1 uses dense discovery. Choose this legacy family to train a V1 model on CPU.
               </small>
             </template>
             <label for="historical-links"
