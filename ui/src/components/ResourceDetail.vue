@@ -21,6 +21,7 @@ import { randomId } from '../random-id'
 import { validateBuildResources } from '../forms'
 import DeleteResource from './DeleteResource.vue'
 import ResourceHealth from './ResourceHealth.vue'
+import EndpointRequest from './EndpointRequest.vue'
 import { healthSummary } from '../resource-health'
 import { ref, computed, watch, onScopeDispose, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -446,7 +447,10 @@ const relatedModel = computed(() => {
   )
   return {
     name,
-    title: model ? resourceTitle('Model', model, queryContext?.rows.value) : name,
+    title:
+      model && props.kind !== 'InferenceEndpoint'
+        ? resourceTitle('Model', model, queryContext?.rows.value)
+        : name,
     link: prediction ? target : withComparison(target, route),
   }
 })
@@ -517,7 +521,8 @@ function stopLogs() {
                   class="related-model"
                   :title="relatedModel.name"
                   :to="relatedModel.link"
-                  >Model · {{ relatedModel.title }} <UiIcon v-if="!compactResult" name="arrow"
+                  >{{ kind === 'InferenceEndpoint' ? 'View model' : 'Model' }} ·
+                  {{ relatedModel.title }} <UiIcon v-if="!compactResult" name="arrow"
                 /></RouterLink>
               </p>
             </div>
@@ -650,10 +655,15 @@ function stopLogs() {
         Open study comparison →
       </RouterLink>
       <p v-if="!resultNavigation && relatedModel && !deleted" class="muted">
-        Model
-        <RouterLink :to="relatedModel.link" :title="relatedModel.name">{{
-          relatedModel.title
-        }}</RouterLink>
+        <RouterLink v-if="kind === 'InferenceEndpoint'" :to="relatedModel.link"
+          >View model · {{ relatedModel.name }}</RouterLink
+        >
+        <template v-else>
+          Model
+          <RouterLink :to="relatedModel.link" :title="relatedModel.name">{{
+            relatedModel.title
+          }}</RouterLink>
+        </template>
       </p>
       <nav
         v-if="resultNavigation && detailTabs.length > 1 && !deleted"
@@ -693,6 +703,12 @@ function stopLogs() {
       >
         {{ watchMessage }}
       </p>
+      <EndpointRequest
+        v-if="
+          kind === 'InferenceEndpoint' && !deleted && !deletionRequested && !live.deletionTimestamp
+        "
+        :endpoint="live"
+      />
       <div
         v-if="!deleted && detailView === 'configuration'"
         class="resource-detail-panel"
