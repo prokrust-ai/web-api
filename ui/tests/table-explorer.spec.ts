@@ -57,6 +57,24 @@ async function setup(
   await page.getByRole('button', { name: 'orders', exact: true }).click()
   return mock
 }
+test('hovering table views leaves the tabs and columns in place', async ({ page }) => {
+  await setup(page)
+  const tabs = page.getByRole('group', { name: 'Table views' }).getByRole('button')
+  const columns = page.getByRole('region', { name: 'Table columns' })
+  await expect(tabs).toHaveCount(4)
+  const controls = await tabs.all()
+  const bounds = () => Promise.all([...controls, columns].map((item) => item.boundingBox()))
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.getByRole('heading', { level: 1, name: 'orders' }).hover()
+    const before = await bounds()
+    for (const tab of controls) {
+      await tab.hover()
+      expect(await bounds()).toEqual(before)
+    }
+  }
+})
+
 test('source sample, explicit graph suggestion, draft and single guarded save', async ({
   page,
 }) => {

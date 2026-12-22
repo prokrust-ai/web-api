@@ -1311,8 +1311,10 @@ pub struct TrainingSplit {
 pub enum ModelFamily {
     #[default]
     HeteroCountTimeV2,
-    /// Fit separate repeat, discovery and seasonality signals for historical temporal links.
+    /// Legacy dense discovery for existing independent temporal workflows.
     IndependentTemporalV1,
+    /// Fit independent temporal experts with linear storage and exhaustive ranking on CPU or CUDA.
+    IndependentTemporalV2,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -1741,7 +1743,7 @@ impl LinkTraining {
     validation = "!has(self.linkTraining) || !has(self.linkTraining.experts) || (has(self.relationVisibility) && self.relationVisibility.targetRelation == 'HistoricalOnly')"
 )]
 #[x_kube(
-    validation = "!has(self.family) || self.family != 'IndependentTemporalV1' || (has(self.linkTraining) && has(self.linkTraining.experts) && (has(self.linkTraining.experts.repeat) || has(self.linkTraining.experts.discovery) || has(self.linkTraining.experts.seasonality)) && (!has(self.linkTraining.loss) || self.linkTraining.loss != 'BprWithBce') && has(self.validationMetric) && self.validationMetric == 'NdcgAtK' && !has(self.validationIntervalSteps))"
+    validation = "!has(self.family) || !(self.family in ['IndependentTemporalV1', 'IndependentTemporalV2']) || (has(self.linkTraining) && has(self.linkTraining.experts) && (has(self.linkTraining.experts.repeat) || has(self.linkTraining.experts.discovery) || has(self.linkTraining.experts.seasonality)) && (!has(self.linkTraining.loss) || self.linkTraining.loss != 'BprWithBce') && has(self.validationMetric) && self.validationMetric == 'NdcgAtK' && !has(self.validationIntervalSteps))"
 )]
 pub struct TrainingModel {
     /// Configure temporal link prediction with scheduled or event anchors.
@@ -1751,12 +1753,14 @@ pub struct TrainingModel {
     /// Control access to earlier links on the target relation. Omit to keep it masked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relation_visibility: Option<RelationVisibility>,
-    /// Omit to use HeteroCountTimeV2 on CPU or CUDA. Choose IndependentTemporalV1
-    /// to fit separate experts for temporal links. Set HistoricalOnly, at
-    /// least one expert strength, and NdcgAtK. Omit validationIntervalSteps,
-    /// pairwise loss and hard-negative mining. Validation runs after the full fit.
-    /// CPU training is the default. To accelerate discovery, use one CPU worker,
-    /// request and limit nvidia.com/gpu to "1", and keep discovery positive.
+    /// Omit to use HeteroCountTimeV2. For independent temporal ranking, select
+    /// IndependentTemporalV2, the default in the independent training form.
+    /// Select IndependentTemporalV1 to train a legacy dense model.
+    /// Both default to CPU. For CUDA, request and limit nvidia.com/gpu to "1", use one
+    /// CPU worker and keep discovery positive (default one).
+    /// Both independent families require temporal anchors, HistoricalOnly,
+    /// at least one expert strength and NdcgAtK. Omit validationIntervalSteps,
+    /// BprWithBce and hard-negative mining. Validation runs after the full fit.
     #[serde(default)]
     pub family: ModelFamily,
     /// Set the width of the hidden representations. A larger width needs more memory.
@@ -1820,7 +1824,7 @@ impl TrainingModel {
         resources: &ResourceRequirements,
         has_anchors: bool,
     ) -> Result<(), &'static str> {
-        if self.family != ModelFamily::IndependentTemporalV1 {
+        if self.family == ModelFamily::HeteroCountTimeV2 {
             return Ok(());
         }
         if !has_anchors
@@ -1828,33 +1832,33 @@ impl TrainingModel {
             || self.validation_interval_steps.is_some()
         {
             return Err(
-                "IndependentTemporalV1 requires temporal anchors and NdcgAtK without validationIntervalSteps",
+                "Independent temporal ranking requires temporal anchors and NdcgAtK without validationIntervalSteps",
             );
         }
         let links = self
             .link_training
             .as_ref()
             .filter(|links| links.is_mixture())
-            .ok_or("IndependentTemporalV1 requires explicit link expert strengths")?;
+            .ok_or("Independent temporal ranking requires explicit link expert strengths")?;
         if links.loss == Some(LinkTrainingLoss::BprWithBce) {
-            return Err("IndependentTemporalV1 does not support pairwise training");
+            return Err("Independent temporal ranking does not support BprWithBce");
         }
-        let gpu = "nvidia.com/gpu";
-        let request = resources.requests.get(gpu).map(String::as_str);
+        links.validate_for_visibility(self.relation_visibility.as_ref())?;
+        const GPU: &str = "nvidia.com/gpu";
+        let request = resources.requests.get(GPU).map(String::as_str);
         let limit = resources
             .limits
             .as_ref()
-            .and_then(|r| r.get(gpu))
+            .and_then(|limits| limits.get(GPU))
             .map(String::as_str);
         match (request, limit) {
-            (None, None) => {}
-            (Some("1"), Some("1")) if links.eligibility().1 => {}
-            (Some("1"), Some("1")) => {
-                return Err("IndependentTemporalV1 GPU training requires positive discovery");
-            }
-            _ => return Err("IndependentTemporalV1 requires one GPU in both requests and limits"),
+            (None, None) => Ok(()),
+            (Some("1"), Some("1")) if links.eligibility().1 => Ok(()),
+            (Some("1"), Some("1")) => Err("Independent temporal CUDA requires positive discovery"),
+            _ => Err(
+                "Independent temporal CUDA requires nvidia.com/gpu set to 1 in both requests and limits",
+            ),
         }
-        links.validate_for_visibility(self.relation_visibility.as_ref())
     }
 }
 
@@ -1920,7 +1924,7 @@ pub struct TrainingForecastOverrides {
     validation = "!has(self.model.linkTraining) || !has(self.model.linkTraining.loss) || self.model.linkTraining.loss != 'BprWithBce' || (has(self.model.validationMetric) && self.model.validationMetric in ['NdcgAtK', 'RecallAtK'])"
 )]
 #[x_kube(
-    validation = "!has(self.model.family) || self.model.family != 'IndependentTemporalV1' || (!('nvidia.com/gpu' in self.resources.requests) && (!has(self.resources.limits) || !('nvidia.com/gpu' in self.resources.limits))) || ('nvidia.com/gpu' in self.resources.requests && has(self.resources.limits) && 'nvidia.com/gpu' in self.resources.limits && self.resources.requests['nvidia.com/gpu'] == '1' && self.resources.limits['nvidia.com/gpu'] == '1' && (!has(self.cpuWorkers) || self.cpuWorkers == 1) && has(self.model.linkTraining) && has(self.model.linkTraining.experts) && (!has(self.model.linkTraining.experts.discovery) || self.model.linkTraining.experts.discovery > 0.0))"
+    validation = "!has(self.model.family) || !(self.model.family in ['IndependentTemporalV1', 'IndependentTemporalV2']) || (!('nvidia.com/gpu' in self.resources.requests) ? (!has(self.resources.limits) || !('nvidia.com/gpu' in self.resources.limits)) : (self.resources.requests['nvidia.com/gpu'] == '1' && has(self.resources.limits) && 'nvidia.com/gpu' in self.resources.limits && self.resources.limits['nvidia.com/gpu'] == '1' && (!has(self.cpuWorkers) || self.cpuWorkers == 1) && has(self.model.linkTraining) && has(self.model.linkTraining.experts) && (!has(self.model.linkTraining.experts.discovery) || self.model.linkTraining.experts.discovery > 0.0)))"
 )]
 pub struct TrainingRunSpec {
     /// Selects an approved trainer template for training Pods. Use it when the run needs a

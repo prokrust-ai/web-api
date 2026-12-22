@@ -39,6 +39,7 @@ const fields = [
   'eventTable',
   'entityRelation',
   'independentTemporal',
+  'independentFamily',
   'historicalLinks',
   'excludeSeen',
   'negativeSampling',
@@ -112,6 +113,8 @@ function selectForm(value: unknown) {
     const v = obj[name]
     if (name === 'resources') {
       if (v && typeof v === 'object') form[name] = budget(v)
+    } else if (name === 'independentFamily') {
+      if (v === 'IndependentTemporalV1' || v === 'IndependentTemporalV2') form[name] = v
     } else if (name === 'negativeSampling') {
       if (
         typeof v === 'string' &&
@@ -178,8 +181,12 @@ export function readTrainingDraft(
       !['TrainingStudy', 'TrainingRun'].includes(String(data.mode))
     )
       return
+    const form = selectForm(data.form)
+    // Before the family selector, an enabled independent draft always meant V1.
+    if (form.independentTemporal && !form.independentFamily)
+      form.independentFamily = 'IndependentTemporalV1'
     return {
-      form: selectForm(data.form),
+      form,
       mode: data.mode as TrainingDraft['mode'],
       queryPin: pin(data.queryPin),
       snapshotPin: pin(data.snapshotPin),

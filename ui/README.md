@@ -23,6 +23,37 @@ to see multiple checks within an epoch.
 
 ## Temporal link training
 
+For a temporal link query, enable **Fit independent temporal experts**.
+New runs and studies default to **IndependentTemporalV2 · Factorized** under
+**Discovery model**. V2 uses compact history vectors and scores every eligible
+destination on CPU by default. You can also select CUDA. For batch predictions
+and online endpoints, use the exact graph snapshot from training.
+
+Choose **IndependentTemporalV1 · Legacy** for dense discovery. Existing V1
+drafts retain their selection. To move from V1 to V2, train a new model.
+Both families use historical links and evaluate NDCG@K after fitting.
+In a study, compare expert profiles across matched seeds. The first profile
+is the baseline. With independent experts disabled, the model family remains
+`HeteroCountTimeV2`.
+
+For a run or study template, put these settings under `model`, use temporal
+anchors and omit GPU requests and limits for CPU training. For V2 GPU training,
+set `spec.execution.images.trainerCuda` on the workspace policy and select
+**Add NVIDIA GPU**. Each run requires one CPU worker, one NVIDIA GPU in both
+requests and limits, and positive discovery in every expert profile.
+
+```yaml
+family: IndependentTemporalV2
+relationVisibility:
+  targetRelation: HistoricalOnly
+validationMetric: NdcgAtK
+linkTraining:
+  experts:
+    repeat: 1
+    discovery: 1
+    seasonality: 1
+```
+
 Under **Model settings and compute budget**, the default draws uniform
 negatives from unseen candidates and uses binary cross-entropy.
 
@@ -91,20 +122,29 @@ linkTraining:
   pairFeatures: HistoryV1
 ```
 
-## Batch prediction on a GPU
+## Batch and online prediction on a GPU
 
-Batch predictions default to CPU. For V2 link models with Last sampling,
+Predictions default to CPU. Keep CPU scoring for `IndependentTemporalV1`.
+For `IndependentTemporalV2` or compatible link models with Last sampling,
 open **Compute budget** and select **Use one NVIDIA GPU for scoring**.
 Temporal link scoring supports pair history and temporal experts, including
-batch strength overrides. The workspace policy must expose a CUDA predictor image in
+batch strength overrides. For V2 GPU scoring, keep Discovery positive in
+both the model and the batch. The workspace policy must expose a CUDA predictor image in
 `spec.execution.images.batchPredictorCuda`. The worker needs one NVIDIA GPU
 with compute capability 8.9 on an amd64 node.
 
 The form copies the CPU and memory budget into `spec.predictorResources`
 and adds matching `nvidia.com/gpu` requests and limits of `"1"`. Select a
 compatible batch predictor placement or keep the workspace default.
-Materialization keeps its CPU budget and placement. Online endpoints are
-unaffected.
+Materialization keeps its CPU budget and placement.
+
+For `IndependentTemporalV2` online endpoints, select a model with positive
+Discovery. Requests can still override expert strengths. Configure
+`spec.execution.images.modelServerCuda` on the workspace policy and select
+**Use one NVIDIA GPU per serving replica**. Each serving replica receives
+one GPU through matching `spec.resources` requests and limits. Choose a
+compatible serving placement. For a published Model, the controller
+verifies the family from the model manifest before deployment.
 
 ## Run locally
 

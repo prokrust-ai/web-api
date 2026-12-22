@@ -1133,7 +1133,11 @@ mod tests {
             assert_eq!(family["default"], "HeteroCountTimeV2", "{kind}");
             assert_eq!(
                 family["enum"],
-                json!(["HeteroCountTimeV2", "IndependentTemporalV1"]),
+                json!([
+                    "HeteroCountTimeV2",
+                    "IndependentTemporalV1",
+                    "IndependentTemporalV2"
+                ]),
                 "{kind}"
             );
         }
@@ -1226,7 +1230,7 @@ mod tests {
         );
         assert_eq!(
             value.pointer("/spec/versions/0/schema/openAPIV3Schema/properties/spec/properties/model/properties/family/enum"),
-            Some(&json!(["HeteroCountTimeV2", "IndependentTemporalV1"]))
+            Some(&json!(["HeteroCountTimeV2", "IndependentTemporalV1", "IndependentTemporalV2"]))
         );
         let model_schema = value
             .pointer("/spec/versions/0/schema/openAPIV3Schema/properties/spec/properties/model")

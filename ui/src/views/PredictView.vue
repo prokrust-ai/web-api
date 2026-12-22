@@ -43,7 +43,6 @@ const route = useRoute(),
 const context = useQueryContext()
 const namespace = session.namespace
 const { policy } = usePlacementPolicy()
-const gpuAvailable = computed(() => !!policy.value.cudaPredictor)
 const opening = computed(() => typeof route.params.resourceName === 'string')
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
@@ -78,6 +77,7 @@ const f = reactive({
   destinationWriteMode: 'WriteIfEmpty',
   predictorPlacement: '',
   cudaPredictor: false,
+  cudaServing: false,
   servingPlacement: '',
   materializationPlacement: '',
   resources: defaultResourceBudget(),
@@ -96,6 +96,38 @@ const f = reactive({
 const selectedModelTask = computed(() =>
   f.modelKind === 'Model' && model.value?.name === f.model ? text(model.value.spec?.task) : '',
 )
+// Model resources expose the task only. The controller checks their verified manifest.
+const modelFamily = computed(() => {
+  if (!model.value || model.value.name !== f.model) return ''
+  const path = f.modelKind === 'TrainingStudy' ? 'template.model.family' : 'model.family'
+  return text(field(model.value.spec, path))
+})
+// Study winners and published artifacts are resolved by the controller.
+const noDiscovery = computed(
+  () =>
+    modelFamily.value === 'IndependentTemporalV2' &&
+    f.modelKind === 'TrainingRun' &&
+    field(model.value?.spec, 'model.linkTraining.experts.discovery') === 0,
+)
+const batchGpuProblem = computed(() => {
+  if (modelFamily.value === 'IndependentTemporalV1')
+    return 'IndependentTemporalV1 requires CPU scoring.'
+  if (
+    noDiscovery.value ||
+    (modelFamily.value === 'IndependentTemporalV2' && f.expertOverrides.discovery === 0)
+  )
+    return 'GPU scoring for IndependentTemporalV2 requires positive Discovery in the trained model and batch.'
+  if (!policy.value.cudaPredictor)
+    return 'GPU scoring requires a CUDA predictor image in the workspace policy.'
+  return ''
+})
+const servingGpuProblem = computed(() => {
+  if (!policy.value.cudaServing)
+    return 'GPU serving requires a CUDA model server image in the workspace policy.'
+  if (modelFamily.value === 'IndependentTemporalV2' && !noDiscovery.value) return ''
+  if (!modelFamily.value && selectedModelTask.value === 'TemporalLinkPrediction') return ''
+  return 'GPU serving requires IndependentTemporalV2 with positive Discovery.'
+})
 const canUseContext = computed(
   () => !['StaticLinkPrediction', 'Forecast'].includes(selectedModelTask.value),
 )
@@ -292,18 +324,19 @@ function build() {
       graphSnapshotSource: sourceIntent(f.snapshotKind, f.snapshot, snapshot.value),
       resources: validateLicensedResources(f.resources),
     }
+    const gpu = 'nvidia.com/gpu'
+    const requests = object(base.resources.requests)
+    const limits = object(base.resources.limits)
+    if (Object.hasOwn(requests, gpu) || Object.hasOwn(limits, gpu))
+      throw new Error(
+        'Remove nvidia.com/gpu from the shared budget and use the GPU scoring option.',
+      )
+    const cudaResources = () => ({
+      requests: { ...requests, [gpu]: '1' },
+      limits: { ...limits, [gpu]: '1' },
+    })
     if (mode.value === 'PredictionRun') {
-      const gpu = 'nvidia.com/gpu'
-      const requests = object(base.resources.requests)
-      const limits = object(base.resources.limits)
-      if (Object.hasOwn(requests, gpu) || Object.hasOwn(limits, gpu))
-        throw new Error(
-          'Remove nvidia.com/gpu from the shared budget and use the GPU scoring option.',
-        )
-      if (f.cudaPredictor && !gpuAvailable.value)
-        throw new Error(
-          'GPU scoring is unavailable. Check the workspace policy or select CPU scoring.',
-        )
+      if (f.cudaPredictor && batchGpuProblem.value) throw new Error(batchGpuProblem.value)
       if (f.anchor) timestamp(f.anchor, 'Anchor time')
       if (hasStrengths(f.expertOverrides)) {
         if (!f.anchor) throw new Error('Set an anchor time to override temporal experts.')
@@ -320,14 +353,7 @@ function build() {
           : undefined
       spec.value = {
         ...base,
-        ...(f.cudaPredictor
-          ? {
-              predictorResources: {
-                requests: { ...requests, [gpu]: '1' },
-                limits: { ...limits, [gpu]: '1' },
-              },
-            }
-          : {}),
+        ...(f.cudaPredictor ? { predictorResources: cudaResources() } : {}),
         ...placementFields(
           'predictor',
           f.predictorPlacement,
@@ -352,10 +378,12 @@ function build() {
         ...(hasStrengths(f.expertOverrides) ? { expertOverrides: { ...f.expertOverrides } } : {}),
       }
     } else {
+      if (f.cudaServing && servingGpuProblem.value) throw new Error(servingGpuProblem.value)
       if (f.min > f.max) throw new Error('Maximum replicas must be at least the minimum.')
       spec.value = {
         ...base,
-        ...placementFields('serving', f.servingPlacement),
+        ...(f.cudaServing ? { resources: cudaResources() } : {}),
+        ...placementFields('serving', f.servingPlacement, 'placementTemplateRef', f.cudaServing),
         deploymentMode: 'Standard',
         replicas: { min: f.min, max: f.max },
         timeoutSeconds: f.timeout,
@@ -825,22 +853,39 @@ watch(
                   id="cuda-predictor"
                   v-model="f.cudaPredictor"
                   type="checkbox"
-                  :disabled="!gpuAvailable && !f.cudaPredictor"
+                  :disabled="!!batchGpuProblem && !f.cudaPredictor"
                 />
                 Use one NVIDIA GPU for scoring
               </label>
-              <small v-if="gpuAvailable" class="muted">
-                Requires a link model with Last sampling and an NVIDIA GPU with compute capability
-                8.9. Materialization stays on CPU. Scoring uses the same CPU and memory budget.
-              </small>
+              <small v-if="batchGpuProblem" class="muted">{{ batchGpuProblem }}</small>
               <small v-else class="muted">
-                GPU scoring requires a CUDA predictor image in the workspace policy.
+                Use IndependentTemporalV2 with positive Discovery or a compatible link model with
+                Last sampling. Scoring adds one NVIDIA GPU to the CPU and memory budget.
+                Materialization stays on CPU.
               </small>
             </div>
             <PodPlacement v-model="f.predictorPlacement" role="predictor" :cuda="f.cudaPredictor" />
             <PodPlacement v-model="f.materializationPlacement" role="materialization" />
           </template>
-          <PodPlacement v-else v-model="f.servingPlacement" role="serving" />
+          <template v-else>
+            <div class="field">
+              <label for="cuda-serving">
+                <input
+                  id="cuda-serving"
+                  v-model="f.cudaServing"
+                  type="checkbox"
+                  :disabled="!!servingGpuProblem && !f.cudaServing"
+                />
+                Use one NVIDIA GPU per serving replica
+              </label>
+              <small v-if="servingGpuProblem" class="muted">{{ servingGpuProblem }}</small>
+              <small v-else class="muted">
+                Choose IndependentTemporalV2 with positive Discovery. The controller checks the
+                published model before deployment.
+              </small>
+            </div>
+            <PodPlacement v-model="f.servingPlacement" role="serving" :cuda="f.cudaServing" />
+          </template>
         </div>
       </details>
       <Message v-if="error" severity="error" role="alert">{{ error }}</Message>
