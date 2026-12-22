@@ -48,7 +48,13 @@ const modelTitles = computed(() => {
   if (!context || !['PredictionRun', 'InferenceEndpoint'].includes(props.kind)) return titles
   for (const resource of rows.value) {
     const model = linkedModel(resource, context.rows.value)
-    if (model) titles.set(resource.uid, resourceTitle('Model', model, context.rows.value))
+    if (model)
+      titles.set(
+        resource.uid,
+        props.kind === 'InferenceEndpoint'
+          ? model.name
+          : resourceTitle('Model', model, context.rows.value),
+      )
   }
   return titles
 })

@@ -226,3 +226,72 @@ test('standalone prediction creation rejects a recreated model from a pinned lin
   ).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'Review creation' })).toHaveCount(0)
 })
+
+test('same-title endpoint stays selected until the user opens the pinned model', async ({
+  page,
+}) => {
+  const { run, model, prediction, records, query } = await fixture(page)
+  query.status.mode = 'Temporal'
+  const endpoint = resource(run.name, {
+    ...prediction.spec,
+    deploymentMode: 'Standard',
+    requestContext: { tables: [{ alias: 'events' }] },
+  })
+  endpoint.uid = 'endpoint-uid'
+  Object.assign(endpoint.status, {
+    inferenceServiceRef: { kind: 'InferenceService', name: endpoint.name, uid: 'service-uid' },
+    desiredRevisionDigest: 'current',
+    availableRevisionDigest: 'current',
+  })
+  records.InferenceEndpoint = [endpoint]
+  await page.addInitScript(() => {
+    let copied = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value: string) => {
+          copied = value
+        },
+        readText: async () => copied,
+      },
+    })
+  })
+  await page.goto('/ui/queries/existing-query/predictions?queryUid=existing-query-uid')
+  const row = page
+    .getByRole('region', { name: 'Endpoints table' })
+    .getByRole('row')
+    .filter({ hasText: endpoint.name })
+  await expect(row).toContainText('Model · ' + model.name)
+  await row.getByRole('button', { name: endpoint.name, exact: true }).click()
+  const route = /predictions\/endpoint\/history-run\?queryUid=existing-query-uid&uid=endpoint-uid$/
+  await expect(page).toHaveURL(route)
+  await page.reload()
+  const panel = page.getByRole('region', { name: 'Online inference' })
+  await expect(panel).toBeVisible()
+  await expect(tabs(page).getByRole('link', { name: 'Predictions', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await panel.getByRole('button', { name: 'Copy URL' }).click()
+  await expect(panel.getByRole('status')).toHaveText('URL copied.')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    'http://history-run-predictor.team-a.svc/v2/models/history-run/infer',
+  )
+  await panel.getByText('Example request · Python 3').click()
+  await panel.getByRole('button', { name: 'Copy example' }).click()
+  await expect(panel.getByRole('status')).toHaveText('Example copied.')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    await panel.locator('pre').textContent(),
+  )
+  await expect(page).toHaveURL(route)
+  await page.getByRole('link', { name: 'View model · ' + model.name }).click()
+  await expect(page).toHaveURL(
+    /models\/history-model\?queryUid=existing-query-uid&uid=history-model-uid$/,
+  )
+  await page.goBack()
+  await expect(panel).toBeVisible()
+  await expect(page).toHaveURL(route)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await panel.getByText('Example request · Python 3').click()
+  await expect(panel.locator('pre')).toBeVisible()
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})

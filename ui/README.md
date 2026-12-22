@@ -230,6 +230,15 @@ separate refresh controls for files, reports, performance and trial curves.
   Installation tabs contain licensing, DNS activation and installed connector
   providers. Administrative actions retain their API authorization requirements.
 
+Open a ready online endpoint under **Predictions** to copy its inference URL
+and Python 3 example. **View model** opens the pinned model by its Kubernetes
+name, even when its display title matches the endpoint. Web derives the URL
+from the endpoint's KServe service reference and standard predictor DNS. Run
+the example from a pod with network access to the predictor. Replace the
+entity ID and, for temporal models, the observation time in Unix nanoseconds.
+If request context is enabled, supply a row matching an allowed event table
+to compare a new event with the snapshot at the same cutoff.
+
 Resource inventories search and filter loaded records, with explicit pagination.
 Definition updates preserve UID/resource-version concurrency checks. Draft guards
 and review dialogs remain active across navigation; destructive actions require
