@@ -770,6 +770,7 @@ fn validate_observation_inputs(kind: Kind, spec: &Value) -> Result<(), ConnectEr
         }
     }
     let factorized = template["model"]["family"] == "IndependentTemporalV2";
+    let cuda = crate::workspace_placement::requires_cuda(kind, spec);
     if factorized {
         let model: prokrust_api::TrainingModel = serde_json::from_value(template["model"].clone())
             .map_err(|_| {
@@ -778,15 +779,17 @@ fn validate_observation_inputs(kind: Kind, spec: &Value) -> Result<(), ConnectEr
                     "invalid factorized model settings",
                 )
             })?;
-        let resources = serde_json::from_value(template["resources"].clone()).map_err(|_| {
-            invalid(
-                &format!("{prefix}.resources"),
-                "invalid CPU training budget",
-            )
-        })?;
+        let resources = serde_json::from_value(template["resources"].clone())
+            .map_err(|_| invalid(&format!("{prefix}.resources"), "invalid training budget"))?;
         model
             .validate_family(&resources, !template["anchors"].is_null())
             .map_err(|reason| invalid(&format!("{prefix}.model.family"), reason))?;
+        if cuda && !template["cpuWorkers"].is_null() && template["cpuWorkers"] != 1 {
+            return Err(invalid(
+                &format!("{prefix}.cpuWorkers"),
+                "IndependentTemporalV2 CUDA training requires one CPU worker",
+            ));
+        }
     }
     if matches!(kind, Kind::TrainingStudy)
         && (!spec["grid"]["expertPlans"].is_null() || (factorized && !spec["grid"].is_null()))
@@ -802,6 +805,12 @@ fn validate_observation_inputs(kind: Kind, spec: &Value) -> Result<(), ConnectEr
                 return Err(invalid(
                     "spec.grid.validationMetrics",
                     "IndependentTemporalV2 requires NdcgAtK",
+                ));
+            }
+            if cuda && grid.expert_plans.iter().any(|p| !p.eligibility().1) {
+                return Err(invalid(
+                    "spec.grid.expertPlans",
+                    "IndependentTemporalV2 CUDA requires positive discovery in every trial",
                 ));
             }
             if grid.expert_plans.iter().any(|p| !p.is_mixture()) {
@@ -860,7 +869,19 @@ fn validate_observation_inputs(kind: Kind, spec: &Value) -> Result<(), ConnectEr
 }
 
 fn validate_execution_budget(kind: Kind, spec: &Value) -> Result<(), ConnectError> {
+    const GPU: &str = "nvidia.com/gpu";
+    fn check_gpu(resources: &Value, field: &str) -> Result<(), ConnectError> {
+        match (resources["requests"].get(GPU), resources["limits"].get(GPU)) {
+            (None, None) => Ok(()),
+            (Some(request), Some(limit)) if request == "1" && limit == "1" => Ok(()),
+            _ => Err(error(
+                ErrorCode::InvalidArgument,
+                format!("{field} requires nvidia.com/gpu set to 1 in both requests and limits"),
+            )),
+        }
+    }
     let (path, field) = match kind {
+        Kind::InferenceEndpoint => return check_gpu(&spec["resources"], "spec.resources"),
         Kind::TrainingRun | Kind::PredictionRun => ("/resources", "spec.resources"),
         Kind::TrainingStudy => ("/template/resources", "spec.template.resources"),
         _ => return Ok(()),
@@ -884,7 +905,6 @@ fn validate_execution_budget(kind: Kind, spec: &Value) -> Result<(), ConnectErro
     }
     validate(spec.pointer(path).unwrap_or(&Value::Null), field)?;
     if matches!(kind, Kind::PredictionRun) {
-        const GPU: &str = "nvidia.com/gpu";
         if ["requests", "limits"]
             .iter()
             .any(|section| spec["resources"][*section].get(GPU).is_some())
@@ -899,16 +919,7 @@ fn validate_execution_budget(kind: Kind, spec: &Value) -> Result<(), ConnectErro
             .filter(|value| !value.is_null())
         {
             validate(resources, "spec.predictorResources")?;
-            match (resources["requests"].get(GPU), resources["limits"].get(GPU)) {
-                (None, None) => (),
-                (Some(request), Some(limit)) if request == "1" && limit == "1" => (),
-                _ => {
-                    return Err(error(
-                        ErrorCode::InvalidArgument,
-                        "spec.predictorResources requires nvidia.com/gpu set to 1 in both requests and limits",
-                    ));
-                }
-            }
+            check_gpu(resources, "spec.predictorResources")?;
         }
     }
     Ok(())
@@ -1250,7 +1261,7 @@ mod tests {
     }
 
     #[test]
-    fn factorized_preflight_rejects_gpu_budgets_and_incompatible_trials() {
+    fn factorized_preflight_accepts_one_gpu_and_rejects_incompatible_trials() {
         let mut template = json!({
             "anchors":{"start":"2025-01-01T00:00:00Z","end":"2026-01-01T00:00:00Z","step":"30d"},
             "split":{"type":"TemporalRatio"}, "resources":{"requests":{"cpu":"2"}},
@@ -1273,9 +1284,22 @@ mod tests {
         assert!(validate_study(&template, json!({"expertPlans":[{}]})).is_err());
         assert!(validate_study(&template, json!({"validationMetrics":["RecallAtK"]})).is_err());
         template["resources"]["requests"]["nvidia.com/gpu"] = json!("1");
-        template["resources"]["limits"] = json!({"nvidia.com/gpu":"1"});
         assert!(validate_observation_inputs(Kind::TrainingRun, &template).is_err());
+        template["resources"]["limits"] = json!({"nvidia.com/gpu":"1"});
+        validate_observation_inputs(Kind::TrainingRun, &template).unwrap();
+        validate_study(&template, json!({"expertPlans":[{"discovery":0.9}]})).unwrap();
+        assert!(
+            validate_study(
+                &template,
+                json!({"expertPlans":[{"discovery":0,"repeat":1}]})
+            )
+            .is_err()
+        );
+        template["cpuWorkers"] = json!(2);
         assert!(validate_study(&template, json!({})).is_err());
+        template["cpuWorkers"] = json!(1);
+        template["model"]["linkTraining"]["experts"]["discovery"] = json!(0);
+        assert!(validate_observation_inputs(Kind::TrainingRun, &template).is_err());
     }
 
     #[test]
@@ -1500,6 +1524,21 @@ mod tests {
             );
         }
         assert!(validate_execution_budget(Kind::TableSnapshot, &json!({})).is_ok());
+    }
+
+    #[test]
+    fn endpoint_gpu_is_single_and_matched() {
+        let check = |resources: Value| {
+            validate_execution_budget(Kind::InferenceEndpoint, &json!({"resources":resources}))
+        };
+        check(json!({"requests":{"cpu":"1"}})).unwrap();
+        check(json!({"requests":{"nvidia.com/gpu":"1"},"limits":{"nvidia.com/gpu":"1"}})).unwrap();
+        assert!(check(json!({"requests":{"nvidia.com/gpu":"1"}})).is_err());
+        assert!(check(json!({"limits":{"nvidia.com/gpu":"1"}})).is_err());
+        assert!(
+            check(json!({"requests":{"nvidia.com/gpu":"2"},"limits":{"nvidia.com/gpu":"2"}}))
+                .is_err()
+        );
     }
 
     #[test]

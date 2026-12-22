@@ -974,6 +974,11 @@
               "maxLength": 16384,
               "type": "string"
             },
+            "modelServerCuda": {
+              "maxLength": 16384,
+              "nullable": true,
+              "type": "string"
+            },
             "operator": {
               "maxLength": 16384,
               "type": "string"

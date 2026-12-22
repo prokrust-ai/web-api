@@ -152,18 +152,29 @@ test('workspace without a CUDA predictor keeps CPU scoring available', async ({ 
   await expect(page.getByRole('checkbox', { name: 'Use one NVIDIA GPU for scoring' })).toHaveCount(
     0,
   )
+  await expect(page.getByLabel('Use one NVIDIA GPU per serving replica')).toBeDisabled()
 })
 
-test('factorized runs and studies keep batch scoring on CPU', async ({ page }) => {
+test('batch and endpoint scoring support factorized runs and studies and keep V1 on CPU', async ({
+  page,
+}) => {
   const mock = await mockApi(page)
   const policy = resource('default')
   policy.status.placement = {
     cudaPredictor: { templates: { l4: { allowedRoles: ['predictor'] } } },
+    cudaServing: { templates: { server: { allowedRoles: ['serving'] } } },
   }
   mock.records.ProkrustPolicy = [policy]
   const model = { family: 'IndependentTemporalV2' }
-  mock.records.TrainingRun = [resource('factorized-run', { model })]
-  mock.records.TrainingStudy = [resource('factorized-study', { template: { model } })]
+  const dense = { family: 'IndependentTemporalV1' }
+  mock.records.TrainingRun = [
+    resource('factorized-run', { model }),
+    resource('dense-run', { model: dense }),
+  ]
+  mock.records.TrainingStudy = [
+    resource('factorized-study', { template: { model } }),
+    resource('dense-study', { template: { model: dense } }),
+  ]
   await signIn(page)
   await navigate(page, '/predict?create=1')
   await page.getByText('Compute budget', { exact: true }).click()
@@ -178,8 +189,84 @@ test('factorized runs and studies keep batch scoring on CPU', async ({ page }) =
       .getByRole('combobox', { name: 'Source kind' })
       .click()
     await page.getByRole('option', { name: kind, exact: true }).click()
-    await choose(page, 'Model input resource', name)
+    await choose(page, 'Model input resource', name.replace('factorized', 'dense'))
     await expect(toggle).toBeDisabled()
-    await expect(page.getByText(/IndependentTemporalV2 requires CPU scoring/)).toBeVisible()
+    await expect(page.getByText(/IndependentTemporalV1 requires CPU scoring/)).toBeVisible()
+    await choose(page, 'Model input resource', name)
+    await expect(toggle).toBeEnabled()
+  }
+  await toggle.check()
+  await page.getByRole('button', { name: 'Online endpoint', exact: true }).click()
+  const online = page.getByLabel('Use one NVIDIA GPU per serving replica')
+  await expect(online).not.toBeChecked()
+  await choose(page, 'Model input resource', 'dense-study')
+  await expect(online).toBeDisabled()
+  await choose(page, 'Model input resource', 'factorized-study')
+  await online.check()
+  await page.getByRole('combobox', { name: 'Pod placement · Serving' }).click()
+  await expect(page.getByRole('option', { name: 'l4', exact: true })).toHaveCount(0)
+  await page.getByRole('option', { name: 'server', exact: true }).click()
+  await page.getByLabel('Name', { exact: true }).fill('gpu-endpoint')
+  await choose(page, 'Scoring graph input resource', 'commerce-snapshot')
+  await page.getByRole('button', { name: 'Review endpoint' }).click()
+  await page.getByRole('button', { name: 'Create InferenceEndpoint', exact: true }).click()
+  const submitted = () => mock.calls.find((c) => c.method === 'CreateInferenceEndpoint')?.body.spec
+  await expect.poll(submitted).toBeTruthy()
+  const spec = submitted()
+  expect(spec.placementTemplateRef).toEqual({ name: 'server' })
+  expect(spec.resources).toEqual({
+    requests: { cpu: '1', memory: '4Gi', 'nvidia.com/gpu': '1' },
+    limits: { cpu: '1', memory: '4Gi', 'nvidia.com/gpu': '1' },
+  })
+  expect(spec.predictorResources).toBeUndefined()
+})
+
+test('factorized GPU batch requires active discovery and leaves materialization on CPU', async ({
+  page,
+}) => {
+  const mock = await mockApi(page)
+  const policy = resource('default')
+  policy.status.placement = { cudaPredictor: { effective: {} } }
+  mock.records.ProkrustPolicy = [policy]
+  const source = (name: string, discovery: number) =>
+    resource(name, {
+      model: { family: 'IndependentTemporalV2', linkTraining: { experts: { discovery } } },
+    })
+  mock.records.TrainingRun = [source('repeat-only', 0), source('discovery-run', 1)]
+  await signIn(page)
+  await navigate(page, '/predict?create=1')
+  await page.getByLabel('Name', { exact: true }).fill('gpu-discovery')
+  await page
+    .getByRole('group', { name: 'Model input' })
+    .getByRole('combobox', { name: 'Source kind' })
+    .click()
+  await page.getByRole('option', { name: 'TrainingRun', exact: true }).click()
+  await choose(page, 'Model input resource', 'repeat-only')
+  await choose(page, 'Scoring graph input resource', 'commerce-snapshot')
+  await page.getByText('Compute budget', { exact: true }).click()
+  const toggle = page.getByLabel('Use one NVIDIA GPU for scoring')
+  await expect(toggle).toBeDisabled()
+  await choose(page, 'Model input resource', 'discovery-run')
+  await toggle.check()
+  await page
+    .getByLabel('Anchor time (UTC, temporal queries only)', { exact: true })
+    .fill('2025-11-03T00:00:00Z')
+  await page.getByText('Override temporal expert strengths', { exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Override Discovery' }).check()
+  const discovery = page.getByRole('slider', { name: 'Discovery' })
+  await discovery.press('Home')
+  await page.getByRole('button', { name: 'Review batch prediction' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText(/requires positive Discovery/).first()).toBeVisible()
+  await discovery.press('ArrowRight')
+  await page.getByRole('button', { name: 'Review batch prediction' }).click()
+  await page.getByRole('button', { name: 'Create PredictionRun', exact: true }).click()
+  const submitted = () => mock.calls.find((c) => c.method === 'CreatePredictionRun')?.body.spec
+  await expect.poll(submitted).toBeTruthy()
+  const spec = submitted()
+  expect(spec.expertOverrides).toEqual({ discovery: 0.01 })
+  for (const section of ['requests', 'limits']) {
+    expect(spec.resources[section]['nvidia.com/gpu']).toBeUndefined()
+    expect(spec.predictorResources[section]['nvidia.com/gpu']).toBe('1')
   }
 })
