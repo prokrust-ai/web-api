@@ -351,10 +351,15 @@ async fn download_capture(state: &Kubernetes, client: kube::Client, input: Input
             .as_ref()
             .and_then(|s| s.artifact.as_ref())
             .ok_or_else(|| bad("Capture artifact unavailable"))?;
-        let bytes =
-            crate::artifacts::performance_bytes(client, &input.namespace, &input.uid, reference)
-                .await
-                .map_err(|_| bad("Capture artifact could not be verified"))?;
+        let bytes = crate::artifacts::performance_bytes(
+            state,
+            client,
+            &input.namespace,
+            &input.uid,
+            reference,
+        )
+        .await
+        .map_err(|_| bad("Capture artifact could not be verified"))?;
         let mut response = bytes.into_response();
         response.headers_mut().insert(
             header::CONTENT_TYPE,
@@ -518,6 +523,7 @@ async fn execute(
                     .as_ref()
                     .ok_or_else(|| bad("Capture artifact unavailable"))?;
                 let bytes = crate::artifacts::performance_bytes(
+                    state,
                     client,
                     &input.namespace,
                     &input.uid,

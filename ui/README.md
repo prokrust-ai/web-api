@@ -23,6 +23,31 @@ to see multiple checks within an epoch.
 
 ## Temporal link training
 
+The default family stays `HeteroCountTimeV2`. For a temporal link query,
+enable **Fit independent temporal experts (CPU)** and choose a **Discovery model**.
+The initial choice is `IndependentTemporalV1` with dense discovery.
+`IndependentTemporalV2` uses compact history vectors and scores every eligible
+destination on CPU. Train a new model and use the exact training graph
+snapshot for batch predictions and online endpoints. V1 weights are
+incompatible. Both choices use historical links and evaluate NDCG@K after fitting.
+In a study, compare expert profiles across matched seeds. The first profile
+is the baseline.
+
+For a run or study template, put these settings under `model`, use temporal
+anchors and omit GPU requests and limits.
+
+```yaml
+family: IndependentTemporalV2
+relationVisibility:
+  targetRelation: HistoricalOnly
+validationMetric: NdcgAtK
+linkTraining:
+  experts:
+    repeat: 1
+    discovery: 1
+    seasonality: 1
+```
+
 Under **Model settings and compute budget**, the default draws uniform
 negatives from unseen candidates and uses binary cross-entropy.
 
@@ -93,7 +118,8 @@ linkTraining:
 
 ## Batch prediction on a GPU
 
-Batch predictions default to CPU. For V2 link models with Last sampling,
+Batch predictions default to CPU. Keep CPU scoring for `IndependentTemporalV2`.
+For compatible link models in `prokrust.model/v2` format with Last sampling,
 open **Compute budget** and select **Use one NVIDIA GPU for scoring**.
 Temporal link scoring supports pair history and temporal experts, including
 batch strength overrides. The workspace policy must expose a CUDA predictor image in
