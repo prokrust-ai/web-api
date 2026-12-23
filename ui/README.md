@@ -236,14 +236,28 @@ Open a ready online endpoint under **Predictions**. When the
 temporal models, a UTC date and time with seconds or exact Unix nanoseconds.
 **Run prediction** uses the snapshot alone.
 
-If the endpoint accepts request context, select **Compare with an event**.
-Choose an allowed event table and enter one new JSON row. Replace all
-placeholders with values, including a fresh row key, an event time no later
-than the cutoff, foreign keys and enabled features. Quote nanosecond times
-and large integer keys. **Reset row** rebuilds the template from current
-inputs. **Compare predictions** shows both results at the same time. For
-rankings, **New** and **Dropped** mean entering or leaving the returned
-list. The browser clears the inputs and results when you leave the endpoint.
+If the endpoint accepts request context, enable event comparison and
+choose one allowed table. Enter a JSON object for a single event. When
+the table allows multiple rows, paste a JSON array or use **Add row** to
+append a template. Each row needs its own new key, an event time at or
+before the cutoff, foreign keys and enabled features. Quote nanosecond
+times and large integer keys. For example, two events can reference the
+same source and different targets.
+
+```json
+[
+  { "id": 101, "source": 42, "target": 7, "ts": "1735689600000000000" },
+  { "id": 102, "source": 42, "target": 8, "ts": "1735689600000000000" }
+]
+```
+
+Use the field names in your table's template. The table's row limit and
+the endpoint's byte limit apply to the whole list. **Reset rows** replaces
+the list with one template using the current entity and time.
+**Compare predictions** shows the baseline alongside one prediction
+that includes all the events together. For rankings, **New** and
+**Dropped** mean entering or leaving the returned list. The browser
+clears the inputs and results when you leave the endpoint.
 
 The **Inference URL** section lets you copy the cluster-local URL
 and Python 3 example. **View model** opens the pinned model by its Kubernetes

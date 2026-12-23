@@ -47,10 +47,11 @@ uses Web API on the same origin. The predictor can stay private.
 In **Predictions**, open a ready online endpoint and expand **Playground**.
 Enter an existing graph entity ID and, for a temporal model, a UTC time
 within snapshot coverage. Choose **Run prediction** for a baseline. To
-test a new event, select **Compare with an event**, choose an allowed table
-and edit its JSON row. **Compare predictions** scores the snapshot alone
-and then with the row at the same cutoff. Neither call modifies the graph
-or creates a batch prediction run.
+compare events, choose an allowed table and enter a JSON object or an
+array of rows. Use **Add row** to append another template when the table
+allows multiple events. **Compare predictions** scores the snapshot alone
+and then with all entered rows at the same cutoff. Neither call modifies
+the graph or creates a batch prediction run.
 
 The [HTTP contract](contracts/http/openapi.json) documents two optional
 JSON POST operations. Set `WEB_ORIGIN` to the Web API HTTPS origin,

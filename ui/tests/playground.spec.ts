@@ -122,7 +122,8 @@ test('playground runs only on demand, keeps nanoseconds and compares event ranki
   const table = panel.getByRole('table')
   await expect(table).toContainText('200')
   expect(calls[1]).toEqual({ ...target, entityId, timestampNs })
-  await panel.getByRole('checkbox').check()
+  await panel.getByRole('checkbox', { name: 'Compare with an event', exact: true }).check()
+  await expect(panel.getByRole('button', { name: 'Add row' })).toHaveCount(0)
   await expect(table).toHaveCount(0)
   const editor = panel.getByLabel('Event row (JSON)')
   await expect(editor).toHaveValue(/<new Int64 key>/)
@@ -155,6 +156,61 @@ test('playground runs only on demand, keeps nanoseconds and compares event ranki
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await toggle.click()
   await expect(id).toBeEmpty()
+})
+
+test('multiple events preserve exact keys and run as one comparison', async ({ page }) => {
+  const { calls, panel, toggle } = await fixture(
+    page,
+    (route) => route.fulfill({ json: { baseline: row(['100']), withEvent: row(['200']) } }),
+    { ...metadata, tables: [{ ...metadata.tables[0], maxRows: 2 }] },
+  )
+  await toggle.click()
+  await panel.getByLabel('Entity ID').fill(entityId)
+  await panel.getByLabel('Observation time (UTC)').fill(timestampNs)
+  await panel.getByRole('checkbox', { name: 'Compare with events', exact: true }).check()
+  const editor = panel.getByLabel('Event rows (JSON)')
+  const add = panel.getByRole('button', { name: 'Add row' })
+  const compare = panel.getByRole('button', { name: 'Compare predictions' })
+  const template = await editor.inputValue()
+  expect(JSON.parse(template)).toMatchObject({
+    id: '<new Int64 key>',
+    ts: timestampNs,
+    source: entityId,
+  })
+  const first =
+    '{"id":9007199254740995,"ts":"1767225599123456789","source":"9007199254740993","target":25}'
+  const second =
+    '{"id":9007199254740997,"ts":"1767225599123456789","source":"9007199254740993","target":26}'
+  await editor.fill(first)
+  await add.click()
+  await expect(add).toBeDisabled()
+  await expect(editor).toBeFocused()
+  await expect(panel).toContainText('2 of 2 rows')
+  const expanded = await editor.inputValue()
+  expect(expanded).toContain('9007199254740995')
+  expect(JSON.parse(expanded)[1]).toEqual(JSON.parse(template))
+  await compare.click()
+  await expect(panel.getByRole('alert')).toContainText(/row 2/i)
+  await editor.fill('[' + [first, second, first].join(',') + ']')
+  await compare.click()
+  await expect(panel.getByRole('alert')).toContainText(/2 (event )?rows/i)
+  expect(calls).toEqual([target])
+
+  const events = '[' + first + ',' + second + ']'
+  await editor.fill(events)
+  await compare.click()
+  await expect(panel.getByRole('columnheader', { name: 'With 2 events' })).toBeVisible()
+  expect(calls).toEqual([
+    target,
+    { ...target, entityId, timestampNs, context: '{"events":' + events + '}' },
+  ])
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await panel.getByRole('button', { name: 'Reset rows' }).click()
+  await expect(editor).toHaveValue(template)
+  await expect(add).toBeEnabled()
+  await expect(panel.getByRole('region', { name: 'Prediction results' })).toHaveCount(0)
+  expect(calls).toHaveLength(2)
 })
 
 test('static playground retries warming, shows scalar output and cancels overload retries', async ({

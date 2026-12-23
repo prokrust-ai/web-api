@@ -82,6 +82,66 @@ export function eventTemplate(
   return JSON.stringify(Object.fromEntries(fields ?? []), null, 2)
 }
 
+// Parse only for validation and row counts. Keep the original JSON for transport
+// and editing so large integer keys and nanosecond timestamps never round-trip
+// through a JavaScript number.
+export function parseEventRows(text: string) {
+  try {
+    const value: unknown = JSON.parse(text)
+    return Array.isArray(value)
+      ? { rows: value as unknown[], json: text }
+      : { rows: [value], json: '[' + text + ']' }
+  } catch {
+    return undefined
+  }
+}
+
+export function appendEventRow(text: string, template: string) {
+  const indent = (value: string) => '  ' + value.replaceAll('\n', '\n  ')
+  const source = text.trim()
+  const previous = source.startsWith('[') ? source.slice(1, -1).trimEnd() : '\n' + indent(source)
+  return '[' + (previous ? previous + ',' : '') + '\n' + indent(template) + '\n]'
+}
+
+function validateRows(rows: unknown[], table: EventTable) {
+  if (!rows.length) throw new Error('Enter at least one event row.')
+  if (rows.length > table.maxRows)
+    throw new Error(
+      'The limit for ' +
+        table.alias +
+        ' is ' +
+        table.maxRows +
+        (table.maxRows === 1 ? ' row.' : ' rows.'),
+    )
+  const keys = new Set<string>()
+  for (const [index, row] of rows.entries()) {
+    const prefix = 'Row ' + (index + 1) + '. '
+    if (!row || typeof row !== 'object' || Array.isArray(row) || !Object.keys(row).length)
+      throw new Error(prefix + 'Enter a nonempty JSON object.')
+    for (const col of table.columns ?? []) {
+      const value = (row as Record<string, unknown>)[col.name]
+      if (
+        !Object.hasOwn(row, col.name) ||
+        value === placeholder(col) ||
+        (col.role === 'key' && value === null)
+      )
+        throw new Error(prefix + 'Enter a value for ' + col.name + '.')
+      if (value === null) continue
+      if (col.role === 'key' && (typeof value === 'string' || Number.isSafeInteger(value))) {
+        const key = String(value)
+        if (keys.has(key)) throw new Error(prefix + 'Use a unique value for ' + col.name + '.')
+        keys.add(key)
+      }
+      if (col.physicalType === 'Float64' && !Number.isFinite(value))
+        throw new Error(prefix + 'Enter an unquoted number for ' + col.name + '.')
+      if (col.physicalType === 'Boolean' && typeof value !== 'boolean')
+        throw new Error(prefix + 'Enter true or false without quotes for ' + col.name + '.')
+      if (col.physicalType === 'Int64' && value === 'null' && col.role === 'relation')
+        throw new Error(prefix + 'Use null without quotes for an absent link in ' + col.name + '.')
+    }
+  }
+}
+
 export function predictionInput(
   description: Description,
   entityId: string,
@@ -100,30 +160,12 @@ export function predictionInput(
   if (!event) return { entityId, timestampNs }
   const table = description.tables.find((t) => t.alias === event.alias)
   if (!table || table.maxRows < 1) throw new Error('Choose an allowed event table.')
-  // Only parse for validation. Re-encoding JSON numbers can silently round 64-bit IDs.
-  const context = '{' + JSON.stringify(table.alias) + ':[' + event.row + ']}'
+  const list = parseEventRows(event.row)
+  if (!list) throw new Error('Enter a JSON object or an array of event rows.')
+  const context = '{' + JSON.stringify(table.alias) + ':' + list.json + '}'
   if (description.maxBytes && new TextEncoder().encode(context).length > description.maxBytes)
     throw new Error('Event context exceeds the ' + description.maxBytes + '-byte limit.')
-  let row
-  try {
-    row = JSON.parse(event.row)
-  } catch {
-    throw new Error('Enter valid JSON for the event row.')
-  }
-  if (!row || typeof row !== 'object' || Array.isArray(row) || !Object.keys(row).length)
-    throw new Error('Enter one event row as a JSON object.')
-  for (const col of table.columns ?? []) {
-    if (!Object.hasOwn(row, col.name) || row[col.name] === placeholder(col))
-      throw new Error('Enter a value for ' + col.name + ' in the event row.')
-    const value = row[col.name]
-    if (value === null) continue
-    if (col.physicalType === 'Float64' && !Number.isFinite(value))
-      throw new Error('Enter an unquoted number for ' + col.name + '.')
-    if (col.physicalType === 'Boolean' && typeof value !== 'boolean')
-      throw new Error('Enter true or false without quotes for ' + col.name + '.')
-    if (col.physicalType === 'Int64' && value === 'null' && col.role === 'relation')
-      throw new Error('Use null without quotes for an absent link in ' + col.name + '.')
-  }
+  validateRows(list.rows, table)
   return { entityId, timestampNs, context }
 }
 
