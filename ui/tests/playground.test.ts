@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import {
+  appendEventRow,
   entityAlias,
   eventTemplate,
   observationNs,
@@ -90,4 +91,67 @@ test('event hints distinguish numbers and missing links from quoted text', () =>
   expect(() => input('{"node":"null","weight":3.75}')).toThrow('null without quotes')
   expect(() => input('{"node":null,"weight":"3.75"}')).toThrow('unquoted number')
   expect(input('{"node":null,"weight":3.75}').context).toContain('"weight":3.75')
+})
+
+const events: Description = {
+  ...description,
+  tables: [
+    {
+      alias: 'events',
+      maxRows: 2,
+      columns: [
+        { name: 'id', role: 'key', physicalType: 'Int64' },
+        { name: 'weight', role: 'feature', physicalType: 'Float64' },
+      ],
+    },
+  ],
+}
+
+function predictRows(row: string, maxBytes?: number) {
+  return predictionInput({ ...events, maxBytes }, '1', '0', { alias: 'events', row })
+}
+
+test('single rows and lists use exactly one array, preserving the input order and integer text', () => {
+  const first = '{"id":9007199254740993,"weight":0.1}'
+  const second = '{"id":"9007199254740994","weight":0.2}'
+  const list = '[' + first + ',' + second + ']'
+  expect(predictRows(first).context).toBe(predictRows('[' + first + ']').context)
+  expect(predictRows(list).context).toBe('{"events":' + list + '}')
+  expect(predictRows(appendEventRow(first, second)).context).toContain(first)
+  expect(predictRows(appendEventRow('  [' + first + ']\n', second)).context).toContain(first)
+  expect(JSON.parse(appendEventRow('[ ]', first))).toHaveLength(1)
+  expect(() => predictionInput(description, '1', '0', { alias: 'events', row: list })).toThrow(
+    '1 row',
+  )
+})
+
+test('row validation rejects empty or malformed arrays, duplicate keys and bad later fields', () => {
+  for (const invalid of ['[]', '[', '[{}]', '[[]]', '[null]', '[false]', '{"id":1},{"id":2}'])
+    expect(() => predictRows(invalid)).toThrow()
+  const first = '{"id":1,"weight":1}'
+  for (const invalid of [
+    'null',
+    '[]',
+    '{}',
+    '{"id":2}',
+    '{"id":2,"weight":"1"}',
+    '{"id":null,"weight":1}',
+  ])
+    expect(() => predictRows('[' + first + ',' + invalid + ']')).toThrow('Row 2')
+  expect(() => predictRows('[' + first + ',{"id":"1","weight":1}]')).toThrow('unique')
+})
+
+test('multiple rows share one UTF-8 byte limit even without schema hints', () => {
+  const row = '[{"id":"☀"},{"id":"🌑"}]'
+  const send = (maxBytes: number) =>
+    predictionInput(
+      { ...description, tables: [{ alias: 'events', maxRows: 2 }], maxBytes },
+      '1',
+      '0',
+      { alias: 'events', row },
+    )
+  const context = '{"events":' + row + '}'
+  const bytes = new TextEncoder().encode(context).length
+  expect(send(bytes).context).toBe(context)
+  expect(() => send(bytes - 1)).toThrow('byte')
 })
