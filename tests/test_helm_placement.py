@@ -129,7 +129,7 @@ class PlacementRender(unittest.TestCase):
             "configMap": {
                 "name": "prokrust-ui-capabilities",
                 "optional": True,
-                "items": [{"key": "performance.json", "path": "performance.json"}],
+                "items": [{"key": name, "path": name} for name in ("performance.json", "playground.json")],
             },
         }
         capabilities_mount = {

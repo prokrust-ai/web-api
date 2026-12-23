@@ -37,6 +37,57 @@ sessions over HTTPS with the configured origin. See [authentication and
 RBAC](docs/oidc-access.md). For UI development, [run Vite](ui/README.md#run-locally)
 with the API as its proxy target.
 
+## Try a private prediction
+
+Enable the [inference playground](charts/web-api/README.md#private-inference-playground)
+in System and the participating workspace. The caller needs `get` and
+`predict` on the named `InferenceEndpoint` for both operations. The browser
+uses Web API on the same origin. The predictor can stay private.
+
+In **Predictions**, open a ready online endpoint and expand **Playground**.
+Enter an existing graph entity ID and, for a temporal model, a UTC time
+within snapshot coverage. Choose **Run prediction** for a baseline. To
+test a new event, select **Compare with an event**, choose an allowed table
+and edit its JSON row. **Compare predictions** scores the snapshot alone
+and then with the row at the same cutoff. Neither call modifies the graph
+or creates a batch prediction run.
+
+The [HTTP contract](contracts/http/openapi.json) documents two optional
+JSON POST operations. Set `WEB_ORIGIN` to the Web API HTTPS origin,
+`WORKSPACE` to the namespace, `ENDPOINT` to the Kubernetes resource name
+and `KUBE_TOKEN` to the caller's bearer token. Use `kubectl` and `jq`
+to pin a ready revision and inspect the accepted inputs.
+
+```sh
+service="$WEB_ORIGIN/prokrust.api.v1alpha1.PlaygroundService"
+target=$(kubectl -n "$WORKSPACE" get inferenceendpoints.ml.prokrust.ai "$ENDPOINT" -o json |
+  jq -ce 'select(.status.phase == "Ready" and
+    .status.availableRevisionDigest == .status.desiredRevisionDigest) |
+    {namespace: .metadata.namespace, name: .metadata.name, uid: .metadata.uid,
+     revisionDigest: .status.availableRevisionDigest}')
+curl --fail-with-body -H "Authorization: Bearer $KUBE_TOKEN" \
+  -H 'Content-Type: application/json' --data-binary "$target" "$service/Describe"
+```
+
+Replace the sample entity and observation time below. Send `entityId` as
+text even for integer keys. Supply `timestampNs` as decimal Unix nanoseconds
+only if `Describe` returned `temporal: true`.
+
+```sh
+printf '%s' "$target" |
+  jq -c '. + {entityId: "42", timestampNs: "1735689600000000000"}' |
+  curl --fail-with-body -H "Authorization: Bearer $KUBE_TOKEN" \
+    -H 'Content-Type: application/json' --data-binary @- "$service/Predict"
+```
+
+The result contains `baseline`. To also return `withEvent`, add a
+`context` string encoding an object of allowed table aliases to arrays of
+rows. For example, include `context: ({events: [{id: "9007199254740993",
+node_id: "42", target_id: "123", created_at: "1735689600000000000"}]} | tojson)`
+in the `jq` object for a matching schema. Respect `maxRows` and `maxBytes`.
+Column hints require read access to the pinned definitions and snapshots.
+If the endpoint changes, refresh its identity before trying again.
+
 ## Delete a prediction query
 
 Deploy the matching Operator and its query admission webhook before enabling

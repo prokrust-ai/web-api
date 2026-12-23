@@ -277,11 +277,27 @@ test('same-title endpoint stays selected until the user opens the pinned model',
     'http://history-run-predictor.team-a.svc/v2/models/history-run/infer',
   )
   await panel.getByText('Example request · Python 3').click()
+  const example = panel.locator('pre code')
+  const comment = '# values["context"] = json.dumps({"events": [event_row]})'
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator('html')).toHaveCSS('color-scheme', colorScheme)
+    const colors = new Set([await example.evaluate((el) => getComputedStyle(el).color)])
+    for (const token of ['import', '"<entity ID>"', '30', 'print', comment]) {
+      const part = example.getByText(token, { exact: true }).first()
+      await expect(part).toBeVisible()
+      colors.add(await part.evaluate((el) => getComputedStyle(el).color))
+    }
+    expect(colors.size).toBe(6)
+  }
   await panel.getByRole('button', { name: 'Copy example' }).click()
   await expect(panel.getByRole('status')).toHaveText('Example copied.')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    await panel.locator('pre').textContent(),
-  )
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(copied).toBe(await example.textContent())
+  expect(copied).toContain('values = {"entity_id": "<entity ID>"}\n')
+  expect(copied).toContain(`values["timestamp_ns"] = "<Unix nanoseconds>"\n${comment}\n`)
+  expect(copied).toContain('as response:\n    fields = json.load(response)["inputs"]')
+  expect(copied).toContain('as response:\n    print(json.load(response))')
   await expect(page).toHaveURL(route)
   await page.getByRole('link', { name: 'View model · ' + model.name }).click()
   await expect(page).toHaveURL(

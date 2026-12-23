@@ -462,22 +462,19 @@ const transport = createConnectTransport({
 export const licensing = createClient(LicensingService, transport)
 export const providerCatalog = createClient(ProviderCatalogService, transport)
 
-/** Platform profile service uses canonical Connect JSON and exact string counters. */
-export async function profileRpc<T>(
-  method: 'StartTableProfile' | 'GetTableProfile' | 'CancelTableProfile',
-  payload: Record<string, unknown>,
-  signal?: AbortSignal,
-): Promise<T> {
+async function sessionJson(path: string, payload: object, signal?: AbortSignal) {
   const scope = options(signal)
   const epoch = session.epoch
   const headers = new Headers(scope.headers)
   headers.set('Content-Type', 'application/json')
   headers.set('Connect-Protocol-Version', '1')
-  const response = await fetch('/prokrust.profile.v1.TableProfileService/' + method, {
+  const response = await fetch(path, {
     method: 'POST',
     headers,
     signal: scope.signal,
     credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
     body: JSON.stringify(payload),
   })
   const body = await response.json().catch(() => null)
@@ -487,10 +484,73 @@ export async function profileRpc<T>(
     if (session.cookieSession && (response.status === 401 || body?.code === 'unauthenticated'))
       expireBrowserSession()
     if (session.contextId && body?.message === 'context_revoked') revokeAccessContext()
-    throw new Error(body?.message || 'Profile request failed.')
   }
+  return { response, body }
+}
+
+/** Platform profile service uses canonical Connect JSON and exact string counters. */
+export async function profileRpc<T>(
+  method: 'StartTableProfile' | 'GetTableProfile' | 'CancelTableProfile',
+  payload: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const { response, body } = await sessionJson(
+    '/prokrust.profile.v1.TableProfileService/' + method,
+    payload,
+    signal,
+  )
+  if (!response.ok) throw new Error(body?.message || 'Profile request failed.')
   if (!body || typeof body !== 'object') throw new Error('Profile response was invalid.')
   return body as T
+}
+
+export async function playgroundRpc<T>(
+  method: 'Describe' | 'Predict',
+  payload: object,
+  signal: AbortSignal,
+  progress: (message: string) => void,
+): Promise<T> {
+  const scope = options(signal).signal!
+  for (let attempt = 0; ; attempt++) {
+    scope.throwIfAborted()
+    const { response, body } = await sessionJson(
+      '/prokrust.api.v1alpha1.PlaygroundService/' + method,
+      payload,
+      scope,
+    )
+    if (response.ok) {
+      if (!body || typeof body !== 'object') throw new Error('Invalid playground response.')
+      return body as T
+    }
+    const warming = response.status === 503 && body?.code === 'TEMPORAL_INDEX_WARMING'
+    const busy = response.status === 429 && body?.code === 'INFERENCE_OVERLOADED'
+    const seconds = Number(response.headers.get('Retry-After') ?? 2)
+    if (
+      (!warming && !busy) ||
+      attempt >= 2 ||
+      !Number.isInteger(seconds) ||
+      seconds < 0 ||
+      seconds > 10
+    )
+      throw new Error(body?.message || 'Playground request failed. Please try again.')
+    progress(
+      (warming ? 'Warming the temporal index.' : 'Endpoint busy.') +
+        ' Retrying in ' +
+        seconds +
+        's…',
+    )
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, seconds * 1000)
+      scope.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer)
+          resolve()
+        },
+        { once: true },
+      )
+    })
+  }
 }
 
 export const catalog = createClient(CatalogService, transport)
