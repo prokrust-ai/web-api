@@ -9,3 +9,29 @@ Installed by `prokrust-system` with its selected image and chart versions. Use o
 - `global.networkPolicy`: permitted Kubernetes API, DNS and artifact-store destinations. Artifact access requires the configured storage credentials or workload identity.
 
 For direct rendering, set `webApi.enabled=true`. Installation requires the matching Prokrust CRDs and system resources.
+
+## Private inference playground
+
+Enable `web-api.webApi.inferencePlayground.enabled=true` in System and
+`serving.inferencePlayground.enabled=true` in each participating Workspace.
+Both settings default to false. Enable Web API and KServe first. For a direct
+Web API chart install, use `webApi.inferencePlayground.enabled=true` and
+add `playground.json` with the value `{"enabled":true}` to the existing
+`prokrust-ui-capabilities` ConfigMap in the installation namespace.
+
+Web API sends requests to private predictor pods in namespaces labeled
+`prokrust.ai/installation=<system namespace>`. The paired policies allow
+TCP 8080 between these pods. Keep the workspace's default-deny ingress and
+restrict who may label namespaces and deploy workloads in System.
+Browsers only contact Web API. No public predictor route is required.
+
+The caller needs `get` and the `predict` verb on the named
+`inferenceendpoints.ml.prokrust.ai` resource. Grant this in the caller's
+workspace Role. For example, add the following rule for one endpoint.
+
+```yaml
+- apiGroups: [ml.prokrust.ai]
+  resources: [inferenceendpoints]
+  resourceNames: [my-endpoint]
+  verbs: [get, predict]
+```

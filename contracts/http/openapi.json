@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Prokrust Web HTTP API",
-    "version": "0.1.1"
+    "version": "0.2.0"
   },
   "tags": [
     {
@@ -19,6 +19,11 @@
       "name": "web-health",
       "description": "The installation uses these endpoints as Kubernetes probes on the Web API listener. They report the state of this service. Inspect the readiness status of the individual workspace resource for workload health.",
       "x-title": "Web API health"
+    },
+    {
+      "name": "playground",
+      "description": "Optional private inference through the Web API. Both operations require get and predict on the named InferenceEndpoint in an enrolled workspace. Set WEB_ORIGIN to the installation HTTPS origin and KUBE_TOKEN to the Kubernetes caller token. Browser sessions use the session cookie, the configured Origin and X-Prokrust-CSRF: 1. OIDC sessions also send X-Prokrust-Context with the active context ID. Save each sample request as request.json and replace the example identity and input values.",
+      "x-title": "Prediction playground"
     }
   ],
   "paths": {
@@ -1334,6 +1339,385 @@
           }
         ]
       }
+    },
+    "/prokrust.api.v1alpha1.PlaygroundService/Describe": {
+      "post": {
+        "tags": [
+          "playground"
+        ],
+        "operationId": "playgroundDescribe",
+        "summary": "Inspect online prediction inputs",
+        "description": "Fetch model metadata for one ready endpoint without running inference. Request body limit 4 KiB. Column hints depend on caller access to the pinned graph, tables and snapshots.",
+        "responses": {
+          "200": {
+            "description": "Entity key type, observation time requirements and allowed event tables.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundDescription"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input, unknown entity, unavailable history or inconsistent event context.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Workspace or endpoint access denied. Both get and predict are required."
+          },
+          "409": {
+            "description": "The endpoint is unavailable or its revision changed. Refresh the pinned identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request, row count or event size limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The playground or predictor is busy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds for INFERENCE_OVERLOADED or TEMPORAL_INDEX_WARMING.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Invalid predictor response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Workspace or predictor unavailable. Retry TEMPORAL_INDEX_WARMING after the indicated delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds for INFERENCE_OVERLOADED or TEMPORAL_INDEX_WARMING.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The playground or predictor timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Pinned endpoint identity.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Workspace namespace.",
+                    "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
+                    "maxLength": 63
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "InferenceEndpoint metadata.name.",
+                    "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
+                    "maxLength": 53
+                  },
+                  "uid": {
+                    "type": "string",
+                    "description": "InferenceEndpoint metadata.uid, up to 128 UTF-8 bytes.",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "revisionDigest": {
+                    "type": "string",
+                    "description": "Copy status.availableRevisionDigest when it matches status.desiredRevisionDigest and the endpoint is ready.",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "name",
+                  "uid",
+                  "revisionDigest"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "namespace": "example-workspace",
+                "name": "my-endpoint",
+                "uid": "73ee16ed-1474-46f0-9654-4bdbf04af465",
+                "revisionDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail-with-body -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Content-Type: application/json\" --data-binary @request.json \"$WEB_ORIGIN/prokrust.api.v1alpha1.PlaygroundService/Describe\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/prokrust.api.v1alpha1.PlaygroundService/Predict": {
+      "post": {
+        "tags": [
+          "playground"
+        ],
+        "operationId": "playgroundPredict",
+        "summary": "Run a baseline or compare predictions with new events",
+        "description": "Score one entity against the snapshot. Supplying context also scores the same entity at the same observation time with those rows. Both predictions must succeed. No graph data or batch run is written. Request body limit 2 MiB. The encoded predictor request must fit in 1 MiB.",
+        "responses": {
+          "200": {
+            "description": "The baseline and, when requested, the comparison at the same cutoff.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundPredictions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input, unknown entity, unavailable history or inconsistent event context.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Workspace or endpoint access denied. Both get and predict are required."
+          },
+          "409": {
+            "description": "The endpoint is unavailable or its revision changed. Refresh the pinned identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request, row count or event size limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The playground or predictor is busy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds for INFERENCE_OVERLOADED or TEMPORAL_INDEX_WARMING.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Invalid predictor response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Workspace or predictor unavailable. Retry TEMPORAL_INDEX_WARMING after the indicated delay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds for INFERENCE_OVERLOADED or TEMPORAL_INDEX_WARMING.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The playground or predictor timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "Insufficient predictor capacity for this observation time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Pinned endpoint and one entity.",
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "Workspace namespace.",
+                    "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
+                    "maxLength": 63
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "InferenceEndpoint metadata.name.",
+                    "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$",
+                    "maxLength": 53
+                  },
+                  "uid": {
+                    "type": "string",
+                    "description": "InferenceEndpoint metadata.uid, up to 128 UTF-8 bytes.",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "revisionDigest": {
+                    "type": "string",
+                    "description": "Copy status.availableRevisionDigest when it matches status.desiredRevisionDigest and the endpoint is ready.",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  },
+                  "entityId": {
+                    "type": "string",
+                    "description": "Graph entity key, up to 1024 UTF-8 bytes. Use signed 64-bit decimal text for INT64 and the exact string for BYTES.",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "timestampNs": {
+                    "type": "string",
+                    "description": "Required for temporal endpoints only. Unix nanoseconds as a signed 64-bit decimal string within baseline coverage.",
+                    "pattern": "^(0|-?[1-9][0-9]{0,18})$"
+                  },
+                  "context": {
+                    "type": "string",
+                    "description": "Omit to run only the baseline. Otherwise send a JSON string encoding a nonempty object of allowed aliases to nonempty arrays of new event rows. Respect maxRows per table and maxBytes for the UTF-8 string. Event times must be at or before timestampNs.",
+                    "minLength": 1,
+                    "contentMediaType": "application/json"
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "name",
+                  "uid",
+                  "revisionDigest",
+                  "entityId"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "namespace": "example-workspace",
+                "name": "my-endpoint",
+                "uid": "73ee16ed-1474-46f0-9654-4bdbf04af465",
+                "revisionDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "entityId": "42",
+                "timestampNs": "1735689600000000000",
+                "context": "{\"events\":[{\"id\":\"9007199254740993\",\"node_id\":\"42\",\"target_id\":\"123\",\"created_at\":\"1735689600000000000\"}]}"
+              }
+            }
+          }
+        },
+        "x-request-example": "curl --fail-with-body -H \"Authorization: Bearer $KUBE_TOKEN\" -H \"Content-Type: application/json\" --data-binary @request.json \"$WEB_ORIGIN/prokrust.api.v1alpha1.PlaygroundService/Predict\"",
+        "security": [
+          {
+            "KubernetesBearer": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1685,6 +2069,424 @@
         "required": [
           "flamegraph"
         ]
+      },
+      "PlaygroundDescription": {
+        "type": "object",
+        "description": "Inputs accepted by this endpoint revision.",
+        "properties": {
+          "entityDatatype": {
+            "type": "string",
+            "description": "Entity key encoding.",
+            "enum": [
+              "INT64",
+              "BYTES"
+            ]
+          },
+          "temporal": {
+            "type": "boolean",
+            "description": "Whether Predict requires timestampNs."
+          },
+          "completeThroughNs": {
+            "type": "string",
+            "description": "Inclusive snapshot cutoff in Unix nanoseconds when request context is enabled.",
+            "pattern": "^(0|-?[1-9][0-9]{0,18})$"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum UTF-8 bytes of the complete context string when enabled."
+          },
+          "tables": {
+            "type": "array",
+            "description": "Allowed context tables. Empty when event comparison is disabled.",
+            "items": {
+              "type": "object",
+              "description": "One permitted table.",
+              "properties": {
+                "alias": {
+                  "type": "string",
+                  "description": "Graph table alias used in the context object."
+                },
+                "maxRows": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Maximum number of event rows for this alias."
+                },
+                "columns": {
+                  "type": "array",
+                  "description": "Optional hints for constructing a row from the pinned table.",
+                  "items": {
+                    "type": "object",
+                    "description": "Event column.",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "JSON field name."
+                      },
+                      "physicalType": {
+                        "type": "string",
+                        "description": "Physical type from the table definition."
+                      },
+                      "role": {
+                        "type": "string",
+                        "description": "Role of this column.",
+                        "enum": [
+                          "key",
+                          "time",
+                          "relation",
+                          "feature"
+                        ]
+                      },
+                      "destination": {
+                        "type": "string",
+                        "description": "Destination table alias for a relation."
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "physicalType",
+                      "role"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "alias",
+                "maxRows"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "entityDatatype",
+          "temporal",
+          "tables"
+        ],
+        "additionalProperties": false
+      },
+      "PlaygroundPredictions": {
+        "type": "object",
+        "description": "Predictions for a single entity.",
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/PlaygroundRow",
+            "description": "Snapshot alone."
+          },
+          "withEvent": {
+            "$ref": "#/components/schemas/PlaygroundRow",
+            "description": "Snapshot plus request-local rows. Present only when context was supplied."
+          }
+        },
+        "required": [
+          "baseline"
+        ],
+        "additionalProperties": false
+      },
+      "PlaygroundRow": {
+        "type": "object",
+        "description": "One typed prediction.",
+        "properties": {
+          "entityKey": {
+            "$ref": "#/components/schemas/PlaygroundKey"
+          },
+          "observationTimeNs": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Signed Unix nanoseconds, or null for static predictions.",
+            "pattern": "^(0|-?[1-9][0-9]{0,18})$"
+          },
+          "prediction": {
+            "$ref": "#/components/schemas/PlaygroundPrediction"
+          },
+          "forecastWindows": {
+            "type": "array",
+            "description": "One entry per forecast value in horizon order. Empty for other tasks.",
+            "items": {
+              "type": "object",
+              "description": "Forecast interval.",
+              "properties": {
+                "horizonIndex": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Zero-based index."
+                },
+                "startNs": {
+                  "type": "string",
+                  "description": "Window start in Unix nanoseconds.",
+                  "pattern": "^(0|-?[1-9][0-9]{0,18})$"
+                },
+                "endNs": {
+                  "type": "string",
+                  "description": "Window end in Unix nanoseconds.",
+                  "pattern": "^(0|-?[1-9][0-9]{0,18})$"
+                }
+              },
+              "required": [
+                "horizonIndex",
+                "startNs",
+                "endNs"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "entityKey",
+          "observationTimeNs",
+          "prediction",
+          "forecastWindows"
+        ],
+        "additionalProperties": false
+      },
+      "PlaygroundKey": {
+        "type": "object",
+        "description": "Exact graph key.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Key type.",
+            "enum": [
+              "Int64",
+              "Utf8"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "description": "Decimal text for Int64 or the original UTF-8 string."
+          }
+        },
+        "required": [
+          "type",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "PlaygroundLabel": {
+        "type": "object",
+        "description": "Typed class label.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Label type.",
+            "enum": [
+              "Boolean",
+              "Int64",
+              "Utf8",
+              "Float64",
+              "TimestampNanosecondUtc"
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "boolean"
+            ],
+            "description": "Boolean, UTF-8 text, signed decimal integer or timestamp, or 16 lowercase hexadecimal digits for the IEEE 754 bits of a Float64 label."
+          }
+        },
+        "required": [
+          "type",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "PlaygroundPrediction": {
+        "description": "The task selects the kind and value shape.",
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Ranked links.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "links"
+              },
+              "value": {
+                "type": "array",
+                "description": "Unique targets in descending score order.",
+                "items": {
+                  "type": "object",
+                  "description": "One ranked target.",
+                  "properties": {
+                    "key": {
+                      "$ref": "#/components/schemas/PlaygroundKey"
+                    },
+                    "score": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "Prediction score."
+                    },
+                    "rank": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "One-based position."
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "score",
+                    "rank"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "Ranked labels.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "labels"
+              },
+              "value": {
+                "type": "array",
+                "description": "Unique targets in descending score order.",
+                "items": {
+                  "type": "object",
+                  "description": "One ranked target.",
+                  "properties": {
+                    "label": {
+                      "$ref": "#/components/schemas/PlaygroundLabel"
+                    },
+                    "score": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "Prediction score."
+                    },
+                    "rank": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "One-based position."
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "score",
+                    "rank"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "Predicted class and class probabilities.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "class"
+              },
+              "value": {
+                "type": "object",
+                "description": "Classification result.",
+                "properties": {
+                  "label": {
+                    "$ref": "#/components/schemas/PlaygroundLabel"
+                  },
+                  "probabilities": {
+                    "type": "array",
+                    "description": "Probabilities in model class order.",
+                    "items": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "minItems": 2
+                  }
+                },
+                "required": [
+                  "label",
+                  "probabilities"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "Regression estimate.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "regression"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "Forecast in original units.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "forecast"
+              },
+              "value": {
+                "type": "array",
+                "description": "Values aligned with forecastWindows.",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "PlaygroundError": {
+        "type": "object",
+        "description": "Playground failure.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable error code."
+          },
+          "message": {
+            "type": "string",
+            "description": "Explanation for the caller."
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

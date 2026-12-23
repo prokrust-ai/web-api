@@ -4,9 +4,13 @@ import Button from 'primevue/button'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { endpointRequest } from '../endpoint-request'
 import { useQueryContext } from '../query-context'
+import { useRoute } from 'vue-router'
+import { session } from '../api'
+import EndpointPlayground from './EndpointPlayground.vue'
 
 const props = defineProps<{ endpoint: Resource }>()
 const context = useQueryContext()
+const route = useRoute()
 const request = computed(() => endpointRequest(props.endpoint, context?.query.value?.status?.mode))
 const keywords = new Set(['import', 'from', 'with', 'as', 'for', 'in', 'if'])
 const exampleTokens = computed(() => {
@@ -39,6 +43,18 @@ async function copy(value: string, label: string) {
 </script>
 
 <template>
+  <EndpointPlayground
+    v-if="request"
+    :key="
+      JSON.stringify([
+        session.epoch,
+        route.fullPath,
+        endpoint.uid,
+        endpoint.status?.desiredRevisionDigest,
+      ])
+    "
+    :endpoint="endpoint"
+  />
   <section v-if="request" class="endpoint-request panel" aria-label="Online inference">
     <div class="request-header">
       <h3>Inference URL</h3>

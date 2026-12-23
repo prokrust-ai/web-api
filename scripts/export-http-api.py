@@ -11,6 +11,7 @@ CONTRACT = "contracts/http/openapi.json"
 ROUTERS = [
     ("crates/web-api/src/services.rs", "router_with_placement"),
     ("crates/web-api/src/performance.rs", "routes"),
+    ("crates/web-api/src/playground/mod.rs", "routes"),
     ("crates/web-api/src/session.rs", "mount"),
     ("crates/web-api/src/session.rs", "verification_router"),
     ("crates/web-api/src/auth/mod.rs", "mount"),
