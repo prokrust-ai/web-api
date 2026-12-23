@@ -11,6 +11,13 @@
 {{- fail "Projected connector registry requires sources and a SHA-256 checksum" -}}
 {{- end -}}
 {{- $hasRegistry := or $registry .Values.webApi.connectorRegistryConfigMap -}}
+{{- $playground := .Values.webApi.inferencePlayground -}}
+{{- if not (and (kindIs "map" $playground) (eq (len $playground) 1) (kindIs "bool" $playground.enabled)) -}}
+{{- fail "webApi.inferencePlayground requires only a boolean enabled field" -}}
+{{- end -}}
+{{- if and $playground.enabled (not .Values.webApi.enabled) -}}
+{{- fail "webApi.inferencePlayground.enabled requires webApi.enabled" -}}
+{{- end -}}
 {{- $oidc := .Values.global.oidc | default dict -}}
 {{- if and $oidc.enabled (not .Values.webApi.browserOrigin) -}}
 {{- fail "global.oidc.enabled requires webApi.browserOrigin set to the public HTTPS origin" -}}
@@ -110,6 +117,9 @@ spec:
         app.kubernetes.io/name: prokrust-web-api
         app.kubernetes.io/component: api
         app.kubernetes.io/part-of: prokrust
+        {{- if $playground.enabled }}
+        prokrust.ai/inference-playground: "true"
+        {{- end }}
         {{- if $usesAWS }}
         prokrust.ai/aws-auth: 'true'
         {{- if $podIdentity }}
@@ -135,6 +145,10 @@ spec:
           env:
             - name: PROKRUST_WEB_API_BIND
               value: {{ printf "%s:8080" (include "web-api.bindHost" .) | quote }}
+            {{- if $playground.enabled }}
+            - name: PROKRUST_INFERENCE_PLAYGROUND
+              value: "true"
+            {{- end }}
             {{- with .Values.global.placementTemplates }}
             - name: PROKRUST_PLACEMENT_TEMPLATES
               value: {{ toJson . | quote }}
@@ -223,6 +237,7 @@ spec:
             optional: true
             items:
               - {key: performance.json, path: performance.json}
+              - {key: playground.json, path: playground.json}
         {{- if $discovery }}
         {{- range $i, $slug := $registry.providers }}
         - name: connector-{{ $i }}
@@ -382,6 +397,34 @@ spec:
       ports:
         - {protocol: TCP, port: {{ $source.port }}}
     {{- end }}
+{{- if $playground.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prokrust-web-api-playground-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "web-api.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prokrust-web-api
+      prokrust.ai/inference-playground: "true"
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              prokrust.ai/installation: {{ .Release.Namespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: model-serving
+              app.kubernetes.io/managed-by: prokrust-controller
+              component: predictor
+      ports:
+        - {protocol: TCP, port: 8080}
+{{- end }}
 {{- end }}
 
 {{- $aws := .Values.global.networkPolicy.awsAuth | default dict -}}

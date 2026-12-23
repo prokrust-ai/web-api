@@ -314,6 +314,14 @@
         "enabled": {
           "type": "boolean"
         },
+        "inferencePlayground": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": {"type": "boolean"}
+          }
+        },
         "replicas": {
           "type": "integer",
           "minimum": 1,

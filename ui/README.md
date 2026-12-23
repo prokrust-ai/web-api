@@ -230,7 +230,22 @@ separate refresh controls for files, reports, performance and trial curves.
   Installation tabs contain licensing, DNS activation and installed connector
   providers. Administrative actions retain their API authorization requirements.
 
-Open a ready online endpoint under **Predictions** to copy its inference URL
+Open a ready online endpoint under **Predictions**. When the
+[playground](../README.md#try-a-private-prediction) is enabled, expand
+**Playground** to load the input requirements. Enter an entity ID and, for
+temporal models, a UTC date and time with seconds or exact Unix nanoseconds.
+**Run prediction** uses the snapshot alone.
+
+If the endpoint accepts request context, select **Compare with an event**.
+Choose an allowed event table and enter one new JSON row. Replace all
+placeholders with values, including a fresh row key, an event time no later
+than the cutoff, foreign keys and enabled features. Quote nanosecond times
+and large integer keys. **Reset row** rebuilds the template from current
+inputs. **Compare predictions** shows both results at the same time. For
+rankings, **New** and **Dropped** mean entering or leaving the returned
+list. The browser clears the inputs and results when you leave the endpoint.
+
+The **Inference URL** section lets you copy the cluster-local URL
 and Python 3 example. **View model** opens the pinned model by its Kubernetes
 name, even when its display title matches the endpoint. Web derives the URL
 from the endpoint's KServe service reference and standard predictor DNS. Run

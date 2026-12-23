@@ -62,6 +62,7 @@ pub fn router_with_placement(
     crate::session::mount(
         AxumRouter::new()
             .merge(crate::performance::routes(state.clone()))
+            .merge(crate::playground::routes(state.clone()))
             .route("/healthz", get(|| async { "ok" }))
             .route("/readyz", get(|| async { "ok" }))
             .fallback_service(connect.into_axum_service()),

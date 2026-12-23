@@ -48,6 +48,9 @@ webApi:
   # The system chart can render these resources with its computed provider registry.
   renderFromParent: false
   enabled: false
+  # Private predictor access also requires workspace ingress and caller authorization.
+  inferencePlayground:
+    enabled: false
   replicas: 1
   connectorRegistryConfigMap: ""
   connectorRegistryItems: []
