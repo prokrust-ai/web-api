@@ -149,13 +149,17 @@ test('Add graph prefills selected table and protects draft on workspace exit', a
     'aria-selected',
     'true',
   )
-  await page.keyboard.press('Escape')
-  await page.getByLabel('Graph name', { exact: true }).fill('draft-graph')
+  await picker.press('Escape')
+  // MultiSelect restores focus asynchronously when it closes.
+  await expect(picker).toHaveAttribute('aria-expanded', 'false')
+  const graphName = page.getByLabel('Graph name', { exact: true })
+  await graphName.fill('draft-graph')
+  await expect(graphName).toHaveValue('draft-graph')
   const reject = (d: any) => d.dismiss()
   page.on('dialog', reject)
   await workspace.getByRole('button', { name: '← Back to graphs', exact: true }).click()
   await expect(workspace).toBeVisible()
-  await expect(page.getByLabel('Graph name', { exact: true })).toHaveValue('draft-graph')
+  await expect(graphName).toHaveValue('draft-graph')
   page.off('dialog', reject)
   page.once('dialog', (d) => d.accept())
   await workspace.getByRole('button', { name: '← Back to graphs', exact: true }).click()
