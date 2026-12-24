@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import type { Resource } from '@buf/prokrust_control.bufbuild_es/prokrust/api/v1alpha1/service_pb'
 import { errorText, playgroundRpc } from '../api'
 import {
+  appendEventRow,
   entityAlias,
   eventTemplate,
   observationUtc,
+  parseEventRows,
   predictionInput,
   type Description,
   type Predictions,
@@ -28,13 +30,38 @@ const time = ref('')
 const compare = ref(false)
 const alias = ref('')
 const table = computed(() => description.value?.tables.find((t) => t.alias === alias.value))
+const multiple = computed(() => (table.value?.maxRows ?? 0) > 1)
+const rowLabel = computed(() => (multiple.value ? 'Event rows (JSON)' : 'Event row (JSON)'))
+const editor = ref<HTMLDivElement>()
 const edited = ref<string>()
+const templateRow = computed(() =>
+  table.value ? eventTemplate(table.value, time.value, entityId.value, entity.value) : '',
+)
 const row = computed({
-  get: () =>
-    edited.value ??
-    (table.value ? eventTemplate(table.value, time.value, entityId.value, entity.value) : ''),
+  get: () => edited.value ?? templateRow.value,
   set: (value: string) => (edited.value = value),
 })
+const rowCount = computed(() =>
+  compare.value ? parseEventRows(row.value)?.rows.length : undefined,
+)
+
+const editorLines = computed(() => {
+  const initial = Math.min(12, Math.max(5, (table.value?.columns?.length ?? 0) + 2))
+  return multiple.value ? Math.max(initial, row.value.split('\n', 22).length) : initial
+})
+
+async function addRow() {
+  row.value = appendEventRow(row.value, templateRow.value)
+  await nextTick()
+  const input = editor.value?.querySelector('textarea')
+  if (input) {
+    input.focus()
+    const end = input.value.lastIndexOf('}')
+    input.setSelectionRange(end, end)
+    input.scrollTop = input.scrollHeight
+  }
+}
+
 const result = shallowRef<Predictions>()
 const pending = ref('')
 const error = ref('')
@@ -176,7 +203,8 @@ async function run() {
           >
         </p>
         <label v-if="description.tables.length" class="compare">
-          <input type="checkbox" v-model="compare" :disabled="!!pending" /> Compare with an event
+          <input type="checkbox" v-model="compare" :disabled="!!pending" />
+          {{ multiple ? 'Compare with events' : 'Compare with an event' }}
         </label>
         <div v-if="compare && table" class="event">
           <div>
@@ -189,35 +217,61 @@ async function run() {
               </select>
             </label>
             <p>
-              Compare both predictions at the same time. The new row applies only to this request.
+              <template v-if="multiple">
+                Paste one JSON object or an array of up to {{ table.maxRows }} rows. Give each row a
+                unique key. All rows apply together to this comparison only.
+              </template>
+              <template v-else
+                >Compare both predictions at the same time. The new row applies only to this
+                request.</template
+              >
             </p>
             <p class="muted">
               Quote Unix nanoseconds and large integer keys. Leave decimal numbers, booleans and
               <code>null</code> for absent links unquoted.
             </p>
             <p v-if="edited !== undefined" class="muted">
-              If you change the entity or time, update the row too. Reset row restores the template.
+              If you change the entity or time, update the event data too. Resetting restores one
+              template row.
             </p>
           </div>
-          <div class="field">
+          <div ref="editor" class="field">
             <div class="actions between">
-              <strong>Event row (JSON)</strong>
-              <Button
-                type="button"
-                label="Reset row"
-                size="small"
-                text
-                :disabled="!!pending || edited === undefined"
-                @click="edited = undefined"
-              />
+              <strong>{{ rowLabel }}</strong>
+              <div class="actions">
+                <Button
+                  v-if="multiple"
+                  type="button"
+                  label="Add row"
+                  size="small"
+                  outlined
+                  :disabled="!!pending || rowCount === undefined || rowCount >= table.maxRows"
+                  @click="addRow"
+                />
+                <Button
+                  type="button"
+                  :label="multiple ? 'Reset rows' : 'Reset row'"
+                  size="small"
+                  text
+                  :disabled="!!pending || edited === undefined"
+                  @click="edited = undefined"
+                />
+              </div>
             </div>
             <Textarea
               v-model="row"
-              aria-label="Event row (JSON)"
+              :aria-label="rowLabel"
               :disabled="!!pending"
-              :rows="Math.min(12, Math.max(5, (table.columns?.length ?? 0) + 2))"
+              :rows="editorLines"
               spellcheck="false"
             />
+            <small v-if="multiple" class="muted" aria-live="polite">
+              {{
+                rowCount === undefined
+                  ? 'Check the JSON syntax.'
+                  : rowCount + ' of ' + table.maxRows + ' rows'
+              }}
+            </small>
           </div>
         </div>
       </template>
@@ -241,7 +295,7 @@ async function run() {
           <template #icon><UiIcon :name="description ? 'play' : 'refresh'" /></template>
         </Button>
       </div>
-      <PlaygroundResults v-if="result" :result="result" />
+      <PlaygroundResults v-if="result" :result="result" :event-count="rowCount" />
     </form>
   </section>
 </template>

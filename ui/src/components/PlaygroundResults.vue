@@ -2,7 +2,10 @@
 import { computed } from 'vue'
 import { observationUtc, ranking, type Predictions } from '../playground'
 
-const props = defineProps<{ result: Predictions }>()
+const props = defineProps<{ result: Predictions; eventCount?: number }>()
+const eventLabel = computed(() =>
+  props.eventCount && props.eventCount > 1 ? 'With ' + props.eventCount + ' events' : 'With event',
+)
 const rows = computed(() => ranking(props.result))
 const sides = computed(() =>
   props.result.withEvent
@@ -43,7 +46,7 @@ function label({ type, value }: { type: string; value: string | number | boolean
             </th>
             <th scope="col">Baseline</th>
             <template v-if="result.withEvent"
-              ><th scope="col">With event</th>
+              ><th scope="col">{{ eventLabel }}</th>
               <th scope="col">Change</th></template
             >
           </tr>
@@ -100,7 +103,7 @@ function label({ type, value }: { type: string; value: string | number | boolean
     </template>
     <div v-else class="values">
       <div v-for="(side, i) in sides" :key="i">
-        <strong>{{ i ? 'With event' : 'Baseline' }}</strong>
+        <strong>{{ i ? eventLabel : 'Baseline' }}</strong>
         <p v-if="side.prediction.kind === 'regression'">{{ side.prediction.value }}</p>
         <p v-else-if="side.prediction.kind === 'class'">
           Class {{ label(side.prediction.value.label) }}<br />
